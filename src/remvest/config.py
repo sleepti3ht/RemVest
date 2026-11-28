@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULTS = {
-    "provider": "ollama",              # ollama | openai | none
+    "provider": "none",              # ollama | openai | none
     "model": "nomic-embed-text",
     "dim": 768,
     "base_url": "http://127.0.0.1:11434",  # not localhost: avoids ::1 stall on Windows
