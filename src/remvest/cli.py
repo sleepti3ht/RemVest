@@ -61,7 +61,7 @@ def init():
             encoding="utf-8",
         )
     # Touch the DB so schema + meta are created eagerly.
-    with db.open_store(s.db_path, s.model, s.dim) as store:
+    with db.open_store(s.db_path, s.model, s.dim):
         pass
     typer.echo(f"Initialized at {s.home}")
     typer.echo("  provider: none (FTS5 full-text search)")
