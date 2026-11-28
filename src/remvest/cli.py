@@ -232,7 +232,7 @@ def export(
                 chunks.append(f"\n## {current}\n")
             chunks.append(
                 f"\n### #{r['id']} | {r['created_at']}"
-                f"{' · ' + r['tags'] if r['tags'] else ''}\n\n"
+                f"{' | ' + r['tags'] if r['tags'] else ''}\n\n"
                 f"```text\n{r['content']}\n```\n"
             )
     payload = "# RemVest memory\n" + "".join(chunks)
@@ -245,6 +245,38 @@ def export(
         tmp_path = Path(tmp.name)
     tmp_path.replace(target)
     typer.echo(f"exported -> {target}")
+
+
+@app.command(name="import")
+def import_cmd(
+    file: Path | None = typer.Option(None, "--file", help="Markdown file to import"),
+    stdin: bool = typer.Option(False, "--stdin", help="Read from stdin"),
+    project: str | None = typer.Option(
+        None, "--project", help="Override project for all entries"
+    ),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Show what would be imported"
+    ),
+    force: bool = typer.Option(False, "--force", help="Overwrite existing entries"),
+):
+    """Import entries from Markdown (round-trip with export)."""
+    if not file and not stdin:
+        raise typer.BadParameter("either --file or --stdin required")
+
+    from .importer import import_file, import_stdin
+
+    if stdin:
+        stats = import_stdin(override_project=project, dry_run=dry_run, force=force)
+    else:
+        if not file.exists():
+            raise typer.BadParameter(f"file not found: {file}")
+        stats = import_file(
+            file, override_project=project, dry_run=dry_run, force=force
+        )
+
+    typer.echo(
+        f"imported: {stats['imported']}, skipped: {stats['skipped']}, errors: {stats['errors']}"
+    )
 
 
 @app.command()
