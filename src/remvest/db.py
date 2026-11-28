@@ -1,12 +1,18 @@
 from __future__ import annotations
-import hashlib, sqlite3
+
+import hashlib
+import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator
+
 
 class StoreError(RuntimeError): ...
+
+
 class EmbeddingMismatch(StoreError): ...
+
 
 MEMORY_DDL = """
 CREATE TABLE IF NOT EXISTS memory(
@@ -35,9 +41,14 @@ CREATE TRIGGER IF NOT EXISTS memory_ad AFTER DELETE ON memory BEGIN
 END;
 """
 
+
 @dataclass
 class Store:
-    conn: sqlite3.Connection; vec_ok: bool; fts_ok: bool; dim: int
+    conn: sqlite3.Connection
+    vec_ok: bool
+    fts_ok: bool
+    dim: int
+
 
 @contextmanager
 def _tx(conn: sqlite3.Connection):
@@ -50,15 +61,18 @@ def _tx(conn: sqlite3.Connection):
         conn.execute("ROLLBACK")
         raise
 
+
 def _load_vec(conn) -> bool:
     try:
         import sqlite_vec
+
         conn.enable_load_extension(True)
         conn.load_extension(sqlite_vec.loadable_path())
         conn.enable_load_extension(False)
         return True
     except (ImportError, sqlite3.OperationalError, AttributeError):
         return False
+
 
 @contextmanager
 def open_store(path: Path, model: str, dim: int) -> Iterator[Store]:
@@ -70,17 +84,22 @@ def open_store(path: Path, model: str, dim: int) -> Iterator[Store]:
             conn.execute(f"PRAGMA {p}")
         vec_ok = _load_vec(conn)
 
-        conn.execute("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL)")
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL)"
+        )
         with _tx(conn):
             meta = {r["k"]: r["v"] for r in conn.execute("SELECT k, v FROM meta")}
             if not meta:
-                conn.executemany("INSERT INTO meta(k,v) VALUES(?,?)",
-                                 [("schema", "1"), ("model", model), ("dim", str(dim))])
+                conn.executemany(
+                    "INSERT INTO meta(k,v) VALUES(?,?)",
+                    [("schema", "1"), ("model", model), ("dim", str(dim))],
+                )
             elif meta["model"] != model or int(meta["dim"]) != dim:
                 # Same dim + different model = silent garbage, not an exception. Block it.
                 raise EmbeddingMismatch(
                     f"DB built with {meta['model']} ({meta['dim']}d); "
-                    f"config wants {model} ({dim}d). Run: rem reindex")
+                    f"config wants {model} ({dim}d). Run: rem reindex"
+                )
 
         conn.executescript(MEMORY_DDL)
         fts_ok = True
@@ -97,8 +116,15 @@ def open_store(path: Path, model: str, dim: int) -> Iterator[Store]:
     finally:
         conn.close()
 
-def save(s: Store, content: str, project: str, tags: str,
-         source: str, vec: list[float] | None) -> tuple[int, bool]:
+
+def save(
+    s: Store,
+    content: str,
+    project: str,
+    tags: str,
+    source: str,
+    vec: list[float] | None,
+) -> tuple[int, bool]:
     content = content.strip()
     if not content:
         raise StoreError("empty content")
@@ -107,26 +133,35 @@ def save(s: Store, content: str, project: str, tags: str,
         cur = s.conn.execute(
             """INSERT INTO memory(project,content,content_hash,tags,source,embedded)
                VALUES(?,?,?,?,?,?) ON CONFLICT(project,content_hash) DO NOTHING""",
-            (project, content, h, tags, source, int(vec is not None and s.vec_ok)))
+            (project, content, h, tags, source, int(vec is not None and s.vec_ok)),
+        )
         if cur.rowcount == 0:
-            row = s.conn.execute("SELECT id FROM memory WHERE project=? AND content_hash=?",
-                                 (project, h)).fetchone()
+            row = s.conn.execute(
+                "SELECT id FROM memory WHERE project=? AND content_hash=?", (project, h)
+            ).fetchone()
             return row["id"], False
         mid = cur.lastrowid
         if vec is not None and s.vec_ok:
             from sqlite_vec import serialize_float32
+
             # Same transaction as the row insert: no orphan vectors on failure.
-            s.conn.execute("INSERT INTO memory_vec(rowid,embedding,project) VALUES(?,?,?)",
-                           (mid, serialize_float32(vec), project))
+            s.conn.execute(
+                "INSERT INTO memory_vec(rowid,embedding,project) VALUES(?,?,?)",
+                (mid, serialize_float32(vec), project),
+            )
         return mid, True
 
-def search(s: Store, vec: list[float] | None, text: str,
-           project: str, limit: int = 5) -> list[dict]:
-    limit = max(1, min(int(limit), 50))          # hard cap: agent must not ask for 100k
+
+def search(
+    s: Store, vec: list[float] | None, text: str, project: str, limit: int = 5
+) -> list[dict]:
+    limit = max(1, min(int(limit), 50))  # hard cap: agent must not ask for 100k
     if s.vec_ok and vec:
         from sqlite_vec import serialize_float32
-        k = limit * 4                          # headroom; k inlined as validated int
-        rows = s.conn.execute(f"""
+
+        k = limit * 4  # headroom; k inlined as validated int
+        rows = s.conn.execute(
+            f"""
             WITH knn AS (
               SELECT rowid AS id, distance FROM memory_vec
               WHERE embedding MATCH ? AND k = {k} AND project = ?
@@ -134,23 +169,29 @@ def search(s: Store, vec: list[float] | None, text: str,
             SELECT m.id, m.content, m.tags, knn.distance AS score, 'vector' AS mode
             FROM knn JOIN memory m ON m.id = knn.id
             ORDER BY knn.distance LIMIT ?""",
-            (serialize_float32(vec), project, limit)).fetchall()
+            (serialize_float32(vec), project, limit),
+        ).fetchall()
         if rows:
             return [dict(r) for r in rows]
-    if s.fts_ok and len(text.strip()) >= 3:     # trigram needs >= 3 chars
+    if s.fts_ok and len(text.strip()) >= 3:  # trigram needs >= 3 chars
         phrase = '"' + text.replace('"', '""') + '"'
-        rows = s.conn.execute("""
+        rows = s.conn.execute(
+            """
             SELECT m.id, m.content, m.tags, bm25(memory_fts) AS score, 'fts' AS mode
             FROM memory_fts JOIN memory m ON m.id = memory_fts.rowid
             WHERE memory_fts MATCH ? AND m.project = ?
-            ORDER BY score LIMIT ?""", (phrase, project, limit)).fetchall()
+            ORDER BY score LIMIT ?""",
+            (phrase, project, limit),
+        ).fetchall()
         return [dict(r) for r in rows]
     return []
+
 
 def iter_memory(conn, project: str | None = None):
     # Streams. No fetchall() on export: 100k rows must not land in RAM.
     sql = "SELECT id, project, content, tags, created_at FROM memory"
     args: tuple = ()
     if project:
-        sql += " WHERE project=?"; args = (project,)
+        sql += " WHERE project=?"
+        args = (project,)
     yield from conn.execute(sql + " ORDER BY project, id", args)
