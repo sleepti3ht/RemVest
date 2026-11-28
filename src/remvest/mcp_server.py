@@ -1,4 +1,6 @@
 import logging
+
+logger = logging.getLogger(__name__)
 import sys
 
 import anyio
@@ -15,7 +17,7 @@ def _save(content: str, project: str, tags: str) -> dict:
     try:
         vec = embeddings.embed(content, s)
     except (embeddings.EmbedUnavailable, embeddings.DimMismatch) as e:
-        logging.warning("embed failed: %s", e)
+        logger.warning("embed failed: %s", e)
         vec = None
     try:
         with db.open_store(s.db_path, s.model, s.dim) as store:

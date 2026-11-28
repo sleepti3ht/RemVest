@@ -34,7 +34,9 @@ def _clipboard() -> str:
             if os.environ.get("WAYLAND_DISPLAY")
             else ["xclip", "-selection", "clipboard", "-o"]
         )
-    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", timeout=5)
+    p = subprocess.run(
+        cmd, check=False, capture_output=True, text=True, encoding="utf-8", timeout=5
+    )
     if p.returncode != 0:
         raise typer.BadParameter(f"clipboard unavailable: {p.stderr.strip()}")
     return p.stdout
@@ -70,9 +72,9 @@ def save(
 
 @app.command()
 def export(
-    fmt: str = typer.Option("md", "--format"),
-    out: Path = typer.Option(None, "--out"),
-    project: str = None,
+    fmt: str = "md",
+    out: Path | None = None,
+    project: str | None = None,
 ):
     """Deterministic Markdown dump: git-diff friendly, no lock-in."""
     s = config.load()
