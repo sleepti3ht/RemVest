@@ -209,7 +209,7 @@ def export(
                 current = r["project"]
                 chunks.append(f"\n## {current}\n")
             chunks.append(
-                f"\n### #{r['id']} · {r['created_at']}"
+                f"\n### #{r['id']} | {r['created_at']}"
                 f"{' · ' + r['tags'] if r['tags'] else ''}\n\n"
                 f"```text\n{r['content']}\n```\n"
             )
