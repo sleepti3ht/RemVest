@@ -10,8 +10,30 @@ import httpx
 import typer
 
 from . import config, db, embeddings
+from .__init__ import __version__
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
+
+
+def version_callback(value: bool) -> None:
+    if value:
+        typer.echo(f"remv {__version__}")
+        raise typer.Exit()
+
+
+@app.callback()
+def main(
+    version: bool = typer.Option(
+        False,
+        "--version",
+        "-V",
+        callback=version_callback,
+        is_eager=True,
+        help="Show version and exit.",
+    ),
+) -> None:
+    """RemVest: local-first memory for AI agents."""
+
 
 SECRET_RE = re.compile(
     r"(sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}"
