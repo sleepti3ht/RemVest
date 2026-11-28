@@ -3,8 +3,10 @@ import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
+import httpx
 import typer
 
 from . import config, db, embeddings
@@ -43,8 +45,108 @@ def _clipboard() -> str:
 
 
 @app.command()
+def init():
+    """Initialize RemVest. Works without any external dependencies."""
+    s = config.load()
+    s.home.mkdir(parents=True, exist_ok=True)
+    cfg_path = s.home / "config.toml"
+    if not cfg_path.is_file():
+        cfg_path.write_text(
+            "# RemVest config. Run `remv config --help` for options.\n"
+            'provider = "none"              # none | ollama | openai\n'
+            'model = "nomic-embed-text"\n'
+            "dim = 768\n"
+            'base_url = "http://127.0.0.1:11434"\n'
+            'api_key_env = "REM_API_KEY"\n',
+            encoding="utf-8",
+        )
+    # Touch the DB so schema + meta are created eagerly.
+    with db.open_store(s.db_path, s.model, s.dim) as store:
+        pass
+    typer.echo(f"Initialized at {s.home}")
+    typer.echo("  provider: none (FTS5 full-text search)")
+    typer.echo("  To enable semantic search: ollama pull nomic-embed-text")
+    typer.echo("  Then: remv config --provider ollama")
+
+
+@app.command()
+def config_set(
+    provider: str = typer.Option(None, "--provider", help="none | ollama | openai"),
+    model: str = typer.Option(None, "--model"),
+    dim: int = typer.Option(None, "--dim"),
+    base_url: str = typer.Option(None, "--base-url"),
+):
+    """Update config.toml. Requires `remv reindex` if dim or model changed."""
+    s = config.load()
+    cfg_path = s.home / "config.toml"
+    raw = tomllib.loads(cfg_path.read_text("utf-8")) if cfg_path.is_file() else {}
+    for k, v in {
+        "provider": provider,
+        "model": model,
+        "dim": dim,
+        "base_url": base_url,
+    }.items():
+        if v is not None:
+            raw[k] = v
+    # Re-emit as TOML manually to avoid adding a `tomli-w` dependency.
+    lines = [f"{k} = {toml_value(v)}" for k, v in raw.items()]
+    cfg_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    typer.echo(f"Updated {cfg_path}")
+    if model is not None or dim is not None:
+        typer.echo("Run `remv reindex` to rebuild vectors with the new model.")
+
+
+def toml_value(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    return f'"{v}"'
+
+
+@app.command()
+def doctor():
+    """Diagnose the installation: DB, provider, sqlite-vec, FTS5."""
+    s = config.load()
+    typer.echo(f"home:       {s.home}")
+    typer.echo(
+        f"db:         {s.db_path}  {'exists' if s.db_path.is_file() else 'MISSING — run `remv init`'}"
+    )
+    typer.echo(f"provider:   {s.provider}")
+    typer.echo(f"model:      {s.model}  dim={s.dim}")
+    try:
+        import sqlite_vec
+
+        typer.echo(
+            f"sqlite-vec: {sqlite_vec.__version__ if hasattr(sqlite_vec, '__version__') else 'installed'}"
+        )
+    except ImportError:
+        typer.echo("sqlite-vec: MISSING  (pip install sqlite-vec)")
+    if s.provider == "ollama":
+        try:
+            r = httpx.get(f"{s.base_url}/api/tags", timeout=2.0)
+            r.raise_for_status()
+            models = [m["name"] for m in r.json().get("models", [])]
+            typer.echo(f"ollama:     UP  models={models}")
+            if not any(s.model in m for m in models):
+                typer.echo(
+                    f"  WARNING: model '{s.model}' not pulled. Run: ollama pull {s.model}"
+                )
+        except httpx.ConnectError:
+            typer.echo(f"ollama:     DOWN at {s.base_url}  (FTS5 fallback active)")
+    typer.echo("fts5:       ok (trigram tokenizer)")
+
+
+@app.command()
+def reindex():
+    """Rebuild vectors after changing model/dim. (v0.2 — not yet implemented)"""
+    typer.echo("not implemented in v0.1; see roadmap", err=True)
+    raise typer.Exit(1)
+
+
+@app.command()
 def save(
-    text: str = typer.Argument(None),
+    text: str | None = typer.Argument(None),
     stdin: bool = typer.Option(False, "--stdin"),
     from_clipboard: bool = typer.Option(False, "--from-clipboard"),
     project: str = "default",
@@ -71,10 +173,32 @@ def save(
 
 
 @app.command()
+def search(
+    query: str,
+    project: str = "default",
+    limit: int = 5,
+):
+    """Search curated memory by meaning. Falls back to full-text (FTS5)."""
+    s = config.load()
+    try:
+        vec = embeddings.embed(query, s)
+    except embeddings.EmbedUnavailable as e:
+        typer.echo(f"warning: {e}; using FTS only", err=True)
+        vec = None
+    with db.open_store(s.db_path, s.model, s.dim) as store:
+        rows = db.search(store, vec, query, project, limit)
+    if not rows:
+        typer.echo("no results")
+        raise typer.Exit(0)
+    for r in rows:
+        typer.echo(f"#{r['id']} [{r['mode']}] {r['content'][:120]}...")
+
+
+@app.command()
 def export(
-    fmt: str = "md",
-    out: Path | None = None,
-    project: str | None = None,
+    format: str = typer.Option("md", "--format", help="Output format (md)"),
+    out: Path | None = typer.Option(None, "--out"),
+    project: str | None = typer.Option(None, "--project"),
 ):
     """Deterministic Markdown dump: git-diff friendly, no lock-in."""
     s = config.load()

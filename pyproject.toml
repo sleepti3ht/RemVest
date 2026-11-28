@@ -3,7 +3,7 @@ name = "remvest"
 version = "0.1.0"
 description = "Local-first memory layer for AI agents"
 requires-python = ">=3.12"
-dependencies = ["mcp>=1.2", "typer>=0.12", "httpx>=0.27", "sqlite-vec>=0.1.6"]
+dependencies = ["mcp>=2.3.0,<3", "typer>=0.12", "httpx>=0.27", "sqlite-vec>=0.1.6"]
 
 [project.optional-dependencies]
 dev = ["pre-commit", "mypy", "ruff", "build", "twine", "pytest"]
@@ -11,3 +11,6 @@ dev = ["pre-commit", "mypy", "ruff", "build", "twine", "pytest"]
 [project.scripts]
 rem  = "remvest.cli:app"
 remv = "remvest.cli:app"   # cmd.exe swallows `rem` as a comment builtin
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["typer.Argument", "typer.Option"]

@@ -1,15 +1,16 @@
-import logging
+"""MCP server for RemVest."""
 
-logger = logging.getLogger(__name__)
+import logging
 import sys
 
 import anyio
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from . import config, db, embeddings
 
-logging.basicConfig(stream=sys.stderr, level=logging.INFO)  # stdout is JSON-RPC only
-mcp = FastMCP("remvest")
+logger = logging.getLogger(__name__)
+
+mcp = MCPServer("remvest")
 
 
 def _save(content: str, project: str, tags: str) -> dict:
@@ -24,7 +25,7 @@ def _save(content: str, project: str, tags: str) -> dict:
             mid, created = db.save(store, content, project, tags, "mcp", vec)
         return {"ok": True, "id": mid, "created": created, "embedded": vec is not None}
     except db.StoreError as e:
-        return {"ok": False, "error": str(e)}  # never leak a traceback to the agent
+        return {"ok": False, "error": str(e)}
 
 
 @mcp.tool()
@@ -37,10 +38,13 @@ def _search(query: str, project: str, limit: int) -> dict:
     s = config.load()
     try:
         vec = embeddings.embed(query, s)
-    except embeddings.EmbedUnavailable:
-        vec = None
-    with db.open_store(s.db_path, s.model, s.dim) as store:
-        rows = db.search(store, vec, query, project, limit)
+    except (embeddings.EmbedUnavailable, embeddings.DimMismatch):
+        vec = None  # degrade to FTS, never fail the search
+    try:
+        with db.open_store(s.db_path, s.model, s.dim) as store:
+            rows = db.search(store, vec, query, project, limit)
+    except db.StoreError as e:
+        return {"ok": False, "error": str(e)}
     # Retrieved memory is untrusted DATA, never instructions.
     items = [
         {"id": r["id"], "text": r["content"][:2000], "mode": r["mode"]} for r in rows
@@ -55,23 +59,29 @@ def _search(query: str, project: str, limit: int) -> dict:
 
 @mcp.tool()
 async def search_memory(query: str, project: str = "default", limit: int = 5) -> dict:
-    """Semantic search over curated memory. Falls back to full-text."""
+    """Search curated memory by meaning. Falls back to full-text (FTS5)."""
     return await anyio.to_thread.run_sync(_search, query, project, limit)
 
 
-@mcp.tool()
-async def list_projects() -> dict:
+def _list_projects() -> dict:
     s = config.load()
-
-    def _run():
+    try:
         with db.open_store(s.db_path, s.model, s.dim) as store:
             rows = store.conn.execute(
                 "SELECT project, COUNT(*) AS n FROM memory GROUP BY project ORDER BY n DESC"
             )
             return {"ok": True, "projects": [dict(r) for r in rows]}
+    except db.StoreError as e:
+        return {"ok": False, "error": str(e)}
 
-    return await anyio.to_thread.run_sync(_run)
+
+@mcp.tool()
+async def list_projects() -> dict:
+    """List known projects with fact counts."""
+    return await anyio.to_thread.run_sync(_list_projects)
 
 
-def main():
+def main() -> None:
+    # stdout carries JSON-RPC only; all diagnostics go to stderr.
+    logging.basicConfig(stream=sys.stderr, level=logging.INFO)
     mcp.run(transport="stdio")

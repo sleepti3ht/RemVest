@@ -24,13 +24,24 @@ ollama pull nomic-embed-text     # optional: without it, full-text search still 
 > **Windows / cmd.exe:** `rem` is a built-in comment command. Use `remv` or `rem.exe`.
 > PowerShell is unaffected.
 
+```markdown
 ## Quick start
 
 ```bash
-rem save "Project X uses Rust, not Python" --project x --tags stack
-rem save --from-clipboard --project x       # highlight -> Ctrl+C -> save
-rem search "what language is X" --project x
-rem export --format md --out memory.md
+remv init                          # zero-dep: works without Ollama
+remv save "Project X uses Rust" --project x
+remv save --from-clipboard         # MVP of highlight-to-memory
+remv search "what language is X"   # FTS5 trigram search
+remv doctor                        # diagnose installation
+remv export --format md            # deterministic Markdown dump
+```
+
+Semantic search (optional upgrade):
+
+```bash
+ollama pull nomic-embed-text
+remv config --provider ollama
+remv search "what language is X"   # now uses vector KNN
 ```
 
 ## One-key capture (the actual MVP of highlight-to-memory)
