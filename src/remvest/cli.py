@@ -91,7 +91,7 @@ def init():
     typer.echo("  Then: remv config --provider ollama")
 
 
-@app.command()
+@app.command(name="config")
 def config_set(
     provider: str = typer.Option(None, "--provider", help="none | ollama | openai"),
     model: str = typer.Option(None, "--model"),
@@ -160,10 +160,87 @@ def doctor():
 
 
 @app.command()
-def reindex():
-    """Rebuild vectors after changing model/dim. (v0.2 — not yet implemented)"""
-    typer.echo("not implemented in v0.1; see roadmap", err=True)
-    raise typer.Exit(1)
+def reindex(
+    backup: bool = typer.Option(False, "--backup", help="Keep old DB as memory.db.bak"),
+    re_embed: bool = typer.Option(
+        False, "--re-embed", help="Re-embed all entries after import"
+    ),
+):
+    """Rebuild vectors after changing model/dim via `remv config`."""
+    import tempfile
+
+    from .importer import import_file
+
+    s = config.load()
+
+    # 1. Check if DB exists
+    if not s.db_path.is_file():
+        typer.echo("no database found; run `remv init` first")
+        raise typer.Exit(1)
+
+    # 2. Export current DB to temp file
+    typer.echo("exporting current DB to temp file...")
+    with tempfile.NamedTemporaryFile(
+        mode="w", suffix=".md", delete=False, encoding="utf-8"
+    ) as tmp:
+        tmp_path = Path(tmp.name)
+
+    # Reuse export logic inline
+    from . import db as db_module
+
+    entry_count = 0
+    with db_module.open_store(s.db_path, s.model, s.dim) as store:
+        chunks, current = [], None
+        for r in db_module.iter_memory(store.conn):
+            entry_count += 1
+            if r["project"] != current:
+                current = r["project"]
+                chunks.append(f"\n## {current}\n")
+            chunks.append(
+                f"\n### #{r['id']} | {r['created_at']}"
+                f"{' | ' + r['tags'] if r['tags'] else ''}\n\n"
+                f"```text\n{r['content']}\n```\n"
+            )
+    payload = "# RemVest memory\n" + "".join(chunks)
+    tmp_path.write_text(payload, encoding="utf-8")
+    typer.echo(f"  exported {entry_count} entries to {tmp_path}")
+
+    # 3. Backup or delete old DB
+    if backup:
+        backup_path = s.db_path.with_suffix(".db.bak")
+        s.db_path.replace(backup_path)
+        typer.echo(f"  old DB backed up to {backup_path}")
+    else:
+        s.db_path.unlink()
+        # Also remove WAL/SHM files if present
+        for ext in [".db-wal", ".db-shm"]:
+            wal_path = s.db_path.with_name(s.db_path.name.replace(".db", ext))
+            if wal_path.exists():
+                wal_path.unlink()
+        typer.echo("  old DB deleted")
+
+    # 4. Create new DB with new schema
+    typer.echo(f"creating new DB with model={s.model}, dim={s.dim}...")
+    with db_module.open_store(s.db_path, s.model, s.dim):
+        pass
+
+    # 5. Import from temp file
+    typer.echo("importing entries back...")
+    stats = import_file(tmp_path, dry_run=False, force=False)
+    typer.echo(
+        f"  imported: {stats['imported']}, skipped: {stats['skipped']}, errors: {stats['errors']}"
+    )
+
+    # 6. Cleanup temp file
+    tmp_path.unlink()
+
+    # 7. Optional: re-embed
+    if re_embed and s.provider != "none":
+        typer.echo(f"re-embedding all entries with {s.provider}...")
+        # TODO: iterate over all entries and call embeddings.embed() + db.save() with vec
+        typer.echo("  re-embed not yet implemented; use `remv save --force` per entry")
+
+    typer.echo("reindex complete")
 
 
 @app.command()

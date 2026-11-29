@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import re
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator
 
 PROJECT_RE = re.compile(r"^##\s+(.+)$", re.MULTILINE)
 ENTRY_HEADER_RE = re.compile(
-    r"^###\s+#\d+\s+\|\s+(\S+)(?:\s+\|\s*(.+))?$",
-    re.MULTILINE
+    r"^###\s+#\d+\s+\|\s+(\S+)(?:\s+\|\s*(.+))?$", re.MULTILINE
 )
 CODE_BLOCK_RE = re.compile(r"```text\r?\n(.*?)\r?\n```", re.DOTALL)
 
@@ -120,14 +119,19 @@ def _import_entries(
     with db.open_store(s.db_path, s.model, s.dim) as store:
         for entry in entries:
             try:
-                mid, created = db.save(
-                    store, entry.content, entry.project, entry.tags, entry.source, vec=None
+                _, created = db.save(
+                    store,
+                    entry.content,
+                    entry.project,
+                    entry.tags,
+                    entry.source,
+                    vec=None,
                 )
                 if created:
                     imported += 1
                 else:
                     skipped += 1
-            except Exception as e:
+            except db.StoreError as e:
                 errors += 1
                 print(f"[error] failed to import: {e}", file=sys.stderr)
 
