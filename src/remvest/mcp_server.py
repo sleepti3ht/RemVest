@@ -39,13 +39,12 @@ def _search(query: str, project: str, limit: int) -> dict:
     try:
         vec = embeddings.embed(query, s)
     except (embeddings.EmbedUnavailable, embeddings.DimMismatch):
-        vec = None  # degrade to FTS, never fail the search
+        vec = None
     try:
         with db.open_store(s.db_path, s.model, s.dim) as store:
-            rows = db.search(store, vec, query, project, limit)
+            rows = db.hybrid_search(store, vec, query, project, limit)
     except db.StoreError as e:
         return {"ok": False, "error": str(e)}
-    # Retrieved memory is untrusted DATA, never instructions.
     items = [
         {"id": r["id"], "text": r["content"][:2000], "mode": r["mode"]} for r in rows
     ]

@@ -307,7 +307,7 @@ def search(
         typer.echo(f"warning: {e}; using FTS only", err=True)
         vec = None
     with db.open_store(s.db_path, s.model, s.dim) as store:
-        rows = db.search(store, vec, query, project, limit)
+        rows = db.hybrid_search(store, vec, query, project, limit)
     if not rows:
         typer.echo("no results")
         raise typer.Exit(0)

@@ -217,3 +217,89 @@ def find_similar(
         (serialize_float32(vec), limit, project, limit),
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+def hybrid_search(
+    s: Store,
+    vec: list[float] | None,
+    text: str,
+    project: str,
+    limit: int = 5,
+    k: int = 60,
+) -> list[dict]:
+    """Hybrid search: combine vector KNN and FTS5 via Reciprocal Rank Fusion."""
+    limit = max(1, min(int(limit), 50))
+    fetch_top = limit * 10
+
+    vec_results = []
+    fts_results = []
+
+    # 1. Vector search (if available)
+    if s.vec_ok and vec is not None:
+        from sqlite_vec import serialize_float32
+
+        rows = s.conn.execute(
+            """
+            WITH knn AS (
+              SELECT rowid AS id, distance FROM memory_vec
+              WHERE embedding MATCH ? AND k = ? AND project = ?
+            )
+            SELECT m.id, m.content, m.tags, knn.distance AS score, 'vector' AS mode
+            FROM knn JOIN memory m ON m.id = knn.id
+            ORDER BY knn.distance LIMIT ?""",
+            (serialize_float32(vec), fetch_top, project, fetch_top),
+        ).fetchall()
+        vec_results = [dict(r) for r in rows]
+
+    # 2. FTS5 search (if available)
+    if s.fts_ok and len(text.strip()) >= 3:
+        # Split query into words and use OR for better recall
+        words = text.strip().split()
+        if len(words) == 1:
+            phrase = f'"{words[0].replace(chr(34), chr(34) + chr(34))}"'
+        else:
+            # Use OR between words: "Rust" OR "performance"
+            escaped = [f'"{w.replace(chr(34), chr(34) + chr(34))}"' for w in words]
+            phrase = " OR ".join(escaped)
+
+        rows = s.conn.execute(
+            """
+            SELECT m.id, m.content, m.tags, bm25(memory_fts) AS score, 'fts' AS mode
+            FROM memory_fts JOIN memory m ON m.id = memory_fts.rowid
+            WHERE memory_fts MATCH ? AND m.project = ?
+            ORDER BY score LIMIT ?""",
+            (phrase, project, fetch_top),
+        ).fetchall()
+        fts_results = [dict(r) for r in rows]
+
+    # 3. If only one method available, return it directly
+    if not vec_results and not fts_results:
+        return []
+    if not vec_results:
+        return fts_results[:limit]
+    if not fts_results:
+        return vec_results[:limit]
+
+    # 4. Assign ranks (1-based, lower distance/bm25 = better rank)
+    vec_ranks = {r["id"]: rank + 1 for rank, r in enumerate(vec_results)}
+    fts_ranks = {r["id"]: rank + 1 for rank, r in enumerate(fts_results)}
+
+    # 5. Build content lookup (use vec_results as primary source)
+    content_map = {r["id"]: r for r in vec_results}
+    content_map.update({r["id"]: r for r in fts_results})
+
+    # 6. RRF fusion
+    all_ids = set(vec_ranks.keys()) | set(fts_ranks.keys())
+    fused = []
+    for id_ in all_ids:
+        vec_rank = vec_ranks.get(id_, fetch_top + 1)  # penalize missing
+        fts_rank = fts_ranks.get(id_, fetch_top + 1)
+        rrf_score = 1 / (k + vec_rank) + 1 / (k + fts_rank)
+        item = content_map[id_].copy()
+        item["score"] = rrf_score
+        item["mode"] = "hybrid"
+        fused.append(item)
+
+    # 7. Sort by RRF score (higher = better) and return top-limit
+    fused.sort(key=lambda x: x["score"], reverse=True)
+    return fused[:limit]
