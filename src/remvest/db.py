@@ -173,8 +173,15 @@ def search(
         ).fetchall()
         if rows:
             return [dict(r) for r in rows]
-    if s.fts_ok and len(text.strip()) >= 3:  # trigram needs >= 3 chars
-        phrase = '"' + text.replace('"', '""') + '"'
+    if s.fts_ok and len(text.strip()) >= 3:
+        # Split query into words and use OR for better recall
+        words = text.strip().split()
+        if len(words) == 1:
+            phrase = f'"{words[0].replace(chr(34), chr(34) + chr(34))}"'
+        else:
+            escaped = [f'"{w.replace(chr(34), chr(34) + chr(34))}"' for w in words]
+            phrase = " OR ".join(escaped)
+
         rows = s.conn.execute(
             """
             SELECT m.id, m.content, m.tags, bm25(memory_fts) AS score, 'fts' AS mode

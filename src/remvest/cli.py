@@ -11,6 +11,7 @@ import typer
 
 from . import config, db, embeddings
 from .__init__ import __version__
+from .bench import N_PER_TOPIC, N_TOPICS
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -375,6 +376,39 @@ def import_cmd(
 
     typer.echo(
         f"imported: {stats['imported']}, skipped: {stats['skipped']}, errors: {stats['errors']}"
+    )
+
+
+@app.command()
+def bench(
+    provider: str | None = typer.Option(
+        None, "--provider", help="Force provider for bench (none|ollama|openai)"
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Emit JSON report"),
+):
+    """Run recall@5 and latency benchmark on a synthetic fixture (isolated DB)."""
+    from .bench import run_bench
+
+    results = run_bench(provider)
+    if json_output:
+        import json
+
+        typer.echo(json.dumps([vars(r) for r in results], indent=2))
+        return
+    typer.echo(
+        f"{'mode':<8} {'recall@5':>9} {'prec@5':>8} "
+        f"{'embed p95':>10} {'search p95':>11} {'search p99':>11}"
+    )
+    typer.echo("-" * 62)
+    for r in results:
+        typer.echo(
+            f"{r.name:<8} {r.recall_at_k:>9.3f} {r.precision_at_k:>8.3f} "
+            f"{r.embed_p95:>9.1f}ms {r.search_p95:>10.1f}ms "
+            f"{r.search_p99:>10.1f}ms"
+        )
+    typer.echo(
+        f"\nfixture: {N_TOPICS} topics × {N_PER_TOPIC} entries = "
+        f"{N_TOPICS * N_PER_TOPIC} rows, isolated temp DB"
     )
 
 
