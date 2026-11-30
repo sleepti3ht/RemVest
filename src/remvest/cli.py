@@ -251,6 +251,10 @@ def save(
     project: str = "default",
     tags: str = "",
     force: bool = False,
+    no_dedup: bool = typer.Option(False, "--no-dedup", help="Skip duplicate detection"),
+    interactive: bool = typer.Option(
+        False, "--interactive", "-i", help="Ask before saving duplicates"
+    ),
 ):
     """Save a fact. --from-clipboard is the MVP of highlight-to-memory."""
     body = _clipboard() if from_clipboard else (sys.stdin.read() if stdin else text)
@@ -266,6 +270,24 @@ def save(
     except embeddings.EmbedUnavailable as e:
         typer.echo(f"warning: {e}; saved without vector (FTS only)", err=True)
         vec = None
+
+    # Near-duplicate detection (only with embeddings)
+    if vec is not None and not no_dedup and s.provider != "none":
+        with db.open_store(s.db_path, s.model, s.dim) as store:
+            similar = db.find_similar(store, vec, project, limit=1)
+        if similar and similar[0]["score"] < s.duplicate_threshold:
+            dup = similar[0]
+            typer.echo(
+                f"warning: similar entry found (distance={dup['score']:.3f}):\n"
+                f"  #{dup['id']}: {dup['content'][:80]}...",
+                err=True,
+            )
+            if interactive:
+                answer = typer.confirm("Save anyway?", default=False)
+                if not answer:
+                    typer.echo("skipped")
+                    raise typer.Exit(0)
+
     with db.open_store(s.db_path, s.model, s.dim) as store:
         mid, created = db.save(store, body, project, tags, "cli", vec)
     typer.echo(f"{'saved' if created else 'duplicate'} #{mid} [{project}]")

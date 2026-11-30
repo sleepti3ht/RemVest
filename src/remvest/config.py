@@ -6,11 +6,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULTS = {
-    "provider": "none",  # ollama | openai | none
+    "provider": "none",
     "model": "nomic-embed-text",
     "dim": 768,
-    "base_url": "http://127.0.0.1:11434",  # not localhost: avoids ::1 stall on Windows
+    "base_url": "http://127.0.0.1:11434",
     "api_key_env": "REM_API_KEY",
+    "duplicate_threshold": 0.5,
 }
 
 
@@ -23,6 +24,7 @@ class Settings:
     dim: int
     base_url: str
     api_key_env: str
+    duplicate_threshold: float
 
 
 def load(db_override: str | None = None) -> Settings:
@@ -34,13 +36,14 @@ def load(db_override: str | None = None) -> Settings:
         raw.update(tomllib.loads(cfg.read_text("utf-8")))
     raw["provider"] = os.environ.get("REM_PROVIDER", raw["provider"])
     raw["model"] = os.environ.get("REM_EMBED_MODEL", raw["model"])
-    db = Path(db_override).expanduser() if db_override else home / "memory.db"
+    db_path = Path(db_override).expanduser() if db_override else home / "memory.db"
     return Settings(
         home,
-        db.resolve(),
+        db_path.resolve(),
         raw["provider"],
         raw["model"],
         int(raw["dim"]),
         raw["base_url"].rstrip("/"),
         raw["api_key_env"],
+        float(raw.get("duplicate_threshold", 0.25)),
     )

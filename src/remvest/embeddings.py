@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 import random
 import threading
@@ -16,7 +17,7 @@ class EmbedUnavailable(RuntimeError): ...
 class DimMismatch(RuntimeError): ...
 
 
-_GATE = threading.Semaphore(2)  # MCP runs tools in threads; cap provider concurrency
+_GATE = threading.Semaphore(2)
 _TIMEOUT = httpx.Timeout(30.0, connect=3.0)
 _RETRY = {429, 500, 502, 503, 504}
 
@@ -26,11 +27,19 @@ def _post(client: httpx.Client, url: str, payload: dict, headers: dict) -> dict:
         r = client.post(url, json=payload, headers=headers)
         if r.status_code in _RETRY:
             backoff = float(r.headers.get("Retry-After") or 0) or 0.5 * 2**attempt
-            time.sleep(min(backoff, 8.0) + random.uniform(0, 0.25))  # jitter
+            time.sleep(min(backoff, 8.0) + random.uniform(0, 0.25))
             continue
         r.raise_for_status()
         return r.json()
     raise EmbedUnavailable("provider: retries exhausted (rate limit)")
+
+
+def normalize(vec: list[float]) -> list[float]:
+    """L2-normalize vector for cosine similarity via L2 distance."""
+    norm = math.sqrt(sum(x * x for x in vec))
+    if norm == 0:
+        return vec
+    return [x / norm for x in vec]
 
 
 def embed(text: str, s: Settings) -> list[float] | None:
@@ -62,4 +71,4 @@ def embed(text: str, s: Settings) -> list[float] | None:
             raise EmbedUnavailable(f"{s.provider} unreachable at {s.base_url}") from e
     if len(vec) != s.dim:
         raise DimMismatch(f"provider returned {len(vec)}d, DB expects {s.dim}d")
-    return vec
+    return normalize(vec)

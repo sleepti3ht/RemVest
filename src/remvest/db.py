@@ -195,3 +195,25 @@ def iter_memory(conn, project: str | None = None):
         sql += " WHERE project=?"
         args = (project,)
     yield from conn.execute(sql + " ORDER BY project, id", args)
+
+
+def find_similar(
+    s: Store, vec: list[float], project: str, limit: int = 1
+) -> list[dict]:
+    """Find most similar entries by L2 distance (vectors must be normalized)."""
+    if not s.vec_ok:
+        return []
+    from sqlite_vec import serialize_float32
+
+    rows = s.conn.execute(
+        """
+        WITH knn AS (
+          SELECT rowid AS id, distance FROM memory_vec
+          WHERE embedding MATCH ? AND k = ? AND project = ?
+        )
+        SELECT m.id, m.content, m.tags, knn.distance AS score
+        FROM knn JOIN memory m ON m.id = knn.id
+        ORDER BY knn.distance LIMIT ?""",
+        (serialize_float32(vec), limit, project, limit),
+    ).fetchall()
+    return [dict(r) for r in rows]
