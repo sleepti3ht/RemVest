@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import tempfile
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,3 +48,48 @@ def load(db_override: str | None = None) -> Settings:
         raw["api_key_env"],
         float(raw.get("duplicate_threshold", 0.25)),
     )
+
+
+ALLOWED_KEYS = {
+    "provider",
+    "model",
+    "dim",
+    "base_url",
+    "api_key_env",
+    "duplicate_threshold",
+}
+
+
+def _toml_value(v: object) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return str(v)
+    return '"' + str(v).replace('"', '\\"') + '"'
+
+
+def write_config(home: Path, updates: dict) -> Path:
+    """Validate, merge and atomically write config.toml. Single writer for CLI+daemon."""
+    unknown = set(updates) - ALLOWED_KEYS
+    if unknown:
+        raise ValueError(f"unknown config keys: {sorted(unknown)}")
+    if "provider" in updates and updates["provider"] not in (
+        "none",
+        "ollama",
+        "openai",
+    ):
+        raise ValueError("provider must be none|ollama|openai")
+    if "dim" in updates and not (1 <= int(updates["dim"]) <= 8192):
+        raise ValueError("dim out of range")
+    home.mkdir(parents=True, exist_ok=True)
+    cfg = home / "config.toml"
+    raw = tomllib.loads(cfg.read_text("utf-8")) if cfg.is_file() else {}
+    raw.update({k: v for k, v in updates.items() if v is not None})
+    payload = "\n".join(f"{k} = {_toml_value(v)}" for k, v in raw.items()) + "\n"
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", delete=False, dir=home
+    ) as tmp:
+        tmp.write(payload)
+        tmp_path = Path(tmp.name)
+    tmp_path.replace(cfg)
+    return cfg

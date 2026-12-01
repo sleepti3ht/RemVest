@@ -1,0 +1,397 @@
+"""Resident JSON-RPC daemon over stdio (NDJSON: one JSON object per line).
+
+Stdout is protocol-only. All diagnostics go to stderr. No typer import here.
+Reuses db/embeddings/config — zero duplication of core logic.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import sys
+from contextlib import ExitStack
+from typing import Any
+
+from . import __version__, config, db, embeddings
+from .security import looks_like_secret
+
+logger = logging.getLogger("remvest.daemon")
+
+PROTOCOL = 1
+PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL = (
+    -32700,
+    -32600,
+    -32601,
+    -32602,
+    -32603,
+)
+APP_ERROR, SECRET_REFUSED, MODEL_MISMATCH = 1000, 1001, 1002
+
+_MISSING = object()
+
+
+class RpcError(Exception):
+    def __init__(self, code: int, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def _param(
+    params: dict, key: str, type_: type, required: bool = True, default: Any = None
+) -> Any:
+    v = params.get(key, _MISSING)
+    if v is _MISSING or v is None:
+        if required:
+            raise RpcError(INVALID_PARAMS, f"missing '{key}'")
+        return default
+    if type_ is int and isinstance(v, bool):
+        raise RpcError(INVALID_PARAMS, f"'{key}' must be int")
+    if not isinstance(v, type_):
+        raise RpcError(INVALID_PARAMS, f"'{key}' must be {type_.__name__}")
+    return v
+
+
+class Daemon:
+    def __init__(self) -> None:
+        self.settings = config.load()
+        self._stack = ExitStack()
+        self.store = self._stack.enter_context(
+            db.open_store(self.settings.db_path, self.settings.model, self.settings.dim)
+        )
+
+    def try_reopen(self) -> None:
+        """Open a NEW store first; swap only on success (old store stays usable)."""
+        new_settings = config.load()
+        stack = ExitStack()
+        try:
+            store = stack.enter_context(
+                db.open_store(
+                    new_settings.db_path, new_settings.model, new_settings.dim
+                )
+            )
+        except BaseException:
+            stack.close()
+            raise
+        self._stack.close()
+        self._stack, self.store, self.settings = stack, store, new_settings
+
+    def embed(self, text: str) -> list[float] | None:
+        try:
+            return embeddings.embed(text, self.settings)
+        except (embeddings.EmbedUnavailable, embeddings.DimMismatch) as e:
+            logger.warning("embed failed: %s", e)
+            return None
+
+    def close(self) -> None:
+        self._stack.close()
+
+
+def _ping(d: Daemon, p: dict) -> dict:
+    return {
+        "ok": True,
+        "version": __version__,
+        "protocol": PROTOCOL,
+        "schema": db.SCHEMA_VERSION,
+        "pid": os.getpid(),
+    }
+
+
+def _mem_save(d: Daemon, p: dict) -> dict:
+    content = _param(p, "content", str)
+    project = _param(p, "project", str, False, "default")
+    tags = _param(p, "tags", str, False, "")
+    force = _param(p, "force", bool, False, False)
+    force_dup = _param(p, "force_duplicate", bool, False, False)
+    if looks_like_secret(content) and not force:
+        raise RpcError(
+            SECRET_REFUSED, "credential-like content refused; pass force=true"
+        )
+    vec = d.embed(content)
+    if vec is not None and not force_dup:
+        sim = db.find_similar(d.store, vec, project, 1)
+        if sim and sim[0]["score"] < d.settings.duplicate_threshold:
+            return {
+                "ok": True,
+                "created": False,
+                "duplicate_of": {
+                    "id": sim[0]["id"],
+                    "content": sim[0]["content"][:200],
+                    "distance": round(sim[0]["score"], 4),
+                },
+            }
+    mid, created = db.save(d.store, content, project, tags, "daemon", vec)
+    return {
+        "ok": True,
+        "created": created,
+        "id": mid,
+        "embedded": vec is not None and d.store.vec_ok,
+    }
+
+
+def _mem_search(d: Daemon, p: dict) -> dict:
+    query = _param(p, "query", str)
+    project = _param(p, "project", str, False, "default")
+    limit = _param(p, "limit", int, False, 5)
+    vec = d.embed(query)
+    rows = db.hybrid_search(d.store, vec, query, project, limit)
+    return {"ok": True, "items": rows}
+
+
+def _mem_list(d: Daemon, p: dict) -> dict:
+    items, next_before = db.list_memories(
+        d.store,
+        _param(p, "project", str, False),
+        _param(p, "before", int, False),
+        _param(p, "limit", int, False, 50),
+    )
+    return {"ok": True, "items": items, "next_before": next_before}
+
+
+def _mem_update(d: Daemon, p: dict) -> dict:
+    mid = _param(p, "id", int)
+    content = _param(p, "content", str, False)
+    project = _param(p, "project", str, False)
+    reembed = content is not None or project is not None
+    vec = None
+    if reembed:
+        row = db.get_memory(d.store, mid)
+        if row is None:
+            raise RpcError(APP_ERROR, f"memory #{mid} not found")
+        # Embed BEFORE the write tx: never hold BEGIN IMMEDIATE across network IO.
+        vec = d.embed(content if content is not None else row["content"])
+    item = db.update_memory(
+        d.store,
+        mid,
+        content=content,
+        tags=_param(p, "tags", str, False),
+        project=project,
+        pinned=_param(p, "pinned", bool, False),
+        vec=vec,
+        reembed=reembed,
+    )
+    return {"ok": True, "item": item}
+
+
+def _mem_delete(d: Daemon, p: dict) -> dict:
+    ids = _param(p, "ids", list)
+    if not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+        raise RpcError(INVALID_PARAMS, "'ids' must be a list of ints")
+    return {"ok": True, "deleted": db.delete_memories(d.store, ids)}
+
+
+def _mem_pin(d: Daemon, p: dict) -> dict:
+    mid = _param(p, "id", int)
+    pinned = _param(p, "pinned", bool)
+    return {"ok": True, "item": db.update_memory(d.store, mid, pinned=pinned)}
+
+
+def _proj_list(d: Daemon, p: dict) -> dict:
+    return {"ok": True, "projects": db.list_projects(d.store)}
+
+
+def _proj_create(d: Daemon, p: dict) -> dict:
+    name = _param(p, "name", str)
+    created = db.create_project(d.store, name, _param(p, "color", str, False))
+    return {"ok": True, "name": name.strip(), "created": created}
+
+
+def _sess_create(d: Daemon, p: dict) -> dict:
+    project = _param(p, "project", str)
+    return {
+        "ok": True,
+        "session": db.create_session(
+            d.store,
+            project,
+            _param(p, "title", str, False),
+            _param(p, "id", str, False),
+        ),
+    }
+
+
+def _sess_list(d: Daemon, p: dict) -> dict:
+    return {
+        "ok": True,
+        "sessions": db.list_sessions(d.store, _param(p, "project", str, False)),
+    }
+
+
+def _sess_rename(d: Daemon, p: dict) -> dict:
+    db.rename_session(d.store, _param(p, "id", str), _param(p, "title", str))
+    return {"ok": True}
+
+
+def _sess_delete(d: Daemon, p: dict) -> dict:
+    db.delete_session(d.store, _param(p, "id", str))
+    return {"ok": True}
+
+
+def _sess_append(d: Daemon, p: dict) -> dict:
+    msg = db.append_message(
+        d.store,
+        _param(p, "session_id", str),
+        _param(p, "role", str),
+        _param(p, "content", str),
+        _param(p, "injected", int, False, 0),
+    )
+    return {"ok": True, "message": msg}
+
+
+def _sess_messages(d: Daemon, p: dict) -> dict:
+    items, next_before = db.list_messages(
+        d.store,
+        _param(p, "session_id", str),
+        _param(p, "before", int, False),
+        _param(p, "limit", int, False, 50),
+    )
+    return {"ok": True, "items": items, "next_before": next_before}
+
+
+def _config_get(d: Daemon, p: dict) -> dict:
+    s = d.settings
+    return {
+        "ok": True,
+        "provider": s.provider,
+        "model": s.model,
+        "dim": s.dim,
+        "base_url": s.base_url,
+        "duplicate_threshold": s.duplicate_threshold,
+        "api_key_set": bool(os.environ.get(s.api_key_env)),
+    }  # never the key itself
+
+
+def _config_set(d: Daemon, p: dict) -> dict:
+    updates = {k: p[k] for k in config.ALLOWED_KEYS if k in p and p[k] is not None}
+    try:
+        config.write_config(d.settings.home, updates)
+    except ValueError as e:
+        raise RpcError(INVALID_PARAMS, str(e)) from e
+    if "model" in updates or "dim" in updates:
+        try:
+            d.try_reopen()
+        except db.EmbeddingMismatch as e:
+            raise RpcError(MODEL_MISMATCH, f"{e}; run `remv reindex`") from e
+    else:
+        d.settings = config.load()
+    return _config_get(d, {})
+
+
+METHODS = {
+    "ping": _ping,
+    "memory.save": _mem_save,
+    "memory.search": _mem_search,
+    "memory.list": _mem_list,
+    "memory.update": _mem_update,
+    "memory.delete": _mem_delete,
+    "memory.pin": _mem_pin,
+    "project.list": _proj_list,
+    "project.create": _proj_create,
+    "session.create": _sess_create,
+    "session.list": _sess_list,
+    "session.rename": _sess_rename,
+    "session.delete": _sess_delete,
+    "session.append": _sess_append,
+    "session.messages": _sess_messages,
+    "config.get": _config_get,
+    "config.set": _config_set,
+}
+
+
+def _write(out, obj: dict) -> None:
+    out.write(json.dumps(obj, ensure_ascii=False) + "\n")
+    out.flush()
+
+
+def main() -> None:
+    logging.basicConfig(
+        stream=sys.stderr,
+        level=logging.INFO,
+        format="%(asctime)s %(name)s %(levelname)s %(message)s",
+    )
+    sys.stdin.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    try:
+        d = Daemon()
+    except (db.StoreError, db.EmbeddingMismatch) as e:
+        logger.error("startup failed: %s", e)
+        _write(
+            sys.stdout,
+            {
+                "jsonrpc": "2.0",
+                "id": None,
+                "error": {"code": APP_ERROR, "message": str(e)},
+            },
+        )
+        sys.exit(1)
+    logger.info("remvest-daemon %s up (pid=%s)", __version__, os.getpid())
+    try:
+        while True:
+            line = sys.stdin.readline()
+            if not line:  # EOF: Rust dropped stdin -> graceful shutdown
+                break
+            line = line.strip()
+            if not line:
+                continue
+            rid = None
+            try:
+                req = json.loads(line)
+                rid = req.get("id")
+                if not isinstance(req, dict) or req.get("jsonrpc") != "2.0":
+                    raise RpcError(INVALID_REQUEST, "expected JSON-RPC 2.0 object")
+                handler = METHODS.get(req.get("method"))
+                if handler is None:
+                    raise RpcError(
+                        METHOD_NOT_FOUND, f"unknown method: {req.get('method')}"
+                    )
+                params = req.get("params") or {}
+                if not isinstance(params, dict):
+                    raise RpcError(INVALID_PARAMS, "params must be an object")
+                result = handler(d, params)
+                if rid is not None:
+                    _write(sys.stdout, {"jsonrpc": "2.0", "id": rid, "result": result})
+            except RpcError as e:
+                _write(
+                    sys.stdout,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": rid,
+                        "error": {"code": e.code, "message": str(e)},
+                    },
+                )
+            except json.JSONDecodeError:
+                _write(
+                    sys.stdout,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": None,
+                        "error": {"code": PARSE_ERROR, "message": "invalid JSON"},
+                    },
+                )
+            except (db.StoreError, db.EmbeddingMismatch) as e:
+                _write(
+                    sys.stdout,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": rid,
+                        "error": {"code": APP_ERROR, "message": str(e)},
+                    },
+                )
+            except Exception:
+                logger.exception("handler crashed")
+                _write(
+                    sys.stdout,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": rid,
+                        "error": {"code": INTERNAL, "message": "internal error"},
+                    },
+                )
+    except KeyboardInterrupt:
+        pass
+    finally:
+        d.close()
+        logger.info("daemon stopped")
+
+
+if __name__ == "__main__":
+    main()

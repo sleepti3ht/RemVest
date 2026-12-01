@@ -1,9 +1,7 @@
 import os
-import re
 import subprocess
 import sys
 import tempfile
-import tomllib
 from pathlib import Path
 
 import httpx
@@ -36,10 +34,7 @@ def main(
     """RemVest: local-first memory for AI agents."""
 
 
-SECRET_RE = re.compile(
-    r"(sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}"
-    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[\w-]{10,}\.[\w-]{10,}\.)"
-)
+from .security import looks_like_secret
 
 
 def _clipboard() -> str:
@@ -102,29 +97,23 @@ def config_set(
     """Update config.toml. Requires `remv reindex` if dim or model changed."""
     s = config.load()
     cfg_path = s.home / "config.toml"
-    raw = tomllib.loads(cfg_path.read_text("utf-8")) if cfg_path.is_file() else {}
-    for k, v in {
-        "provider": provider,
-        "model": model,
-        "dim": dim,
-        "base_url": base_url,
-    }.items():
-        if v is not None:
-            raw[k] = v
-    # Re-emit as TOML manually to avoid adding a `tomli-w` dependency.
-    lines = [f"{k} = {toml_value(v)}" for k, v in raw.items()]
-    cfg_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    updates = {
+        k: v
+        for k, v in {
+            "provider": provider,
+            "model": model,
+            "dim": dim,
+            "base_url": base_url,
+        }.items()
+        if v is not None
+    }
+    try:
+        cfg_path = config.write_config(s.home, updates)
+    except ValueError as e:
+        raise typer.BadParameter(str(e)) from e
     typer.echo(f"Updated {cfg_path}")
     if model is not None or dim is not None:
         typer.echo("Run `remv reindex` to rebuild vectors with the new model.")
-
-
-def toml_value(v):
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    if isinstance(v, int):
-        return str(v)
-    return f'"{v}"'
 
 
 @app.command()
@@ -261,7 +250,7 @@ def save(
     body = _clipboard() if from_clipboard else (sys.stdin.read() if stdin else text)
     if not body or not body.strip():
         raise typer.BadParameter("nothing to save")
-    if SECRET_RE.search(body) and not force:
+    if looks_like_secret(body) and not force:
         typer.echo("refused: content looks like a credential (use --force)", err=True)
         raise typer.Exit(2)
 

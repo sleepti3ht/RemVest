@@ -11,6 +11,7 @@ dev = ["pre-commit", "mypy", "ruff", "build", "twine", "pytest"]
 [project.scripts]
 rem  = "remvest.cli:app"
 remv = "remvest.cli:app"   # cmd.exe swallows `rem` as a comment builtin
+remvest-daemon = "remvest.daemon:main"
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["typer.Argument", "typer.Option"]
