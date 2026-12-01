@@ -132,7 +132,11 @@ def main():
         cfg = rpc(proc, "config.get")
         assert "api_key" not in cfg and cfg["provider"] == "none", cfg
         print("ok secret gate + error codes + masked config")
-
+        rpc(proc, "config.set", {"theme": "solarized"})
+        assert rpc(proc, "config.get")["theme"] == "solarized"
+        rpc(proc, "config.set", {"theme": "paper"})
+        rpc(proc, "config.set", {"theme": "neon"}, expect_error=-32602)
+        print("ok theme roundtrip + validation via config rpc")
         rpc(proc, "memory.delete", {"ids": [mid]})
         rpc(proc, "session.delete", {"id": sess["id"]})
         assert rpc(proc, "session.messages", {"session_id": sess["id"]})["items"] == []

@@ -13,6 +13,7 @@ DEFAULTS = {
     "base_url": "http://127.0.0.1:11434",
     "api_key_env": "REM_API_KEY",
     "duplicate_threshold": 0.5,
+    "theme": "paper",
 }
 
 
@@ -26,6 +27,7 @@ class Settings:
     base_url: str
     api_key_env: str
     duplicate_threshold: float
+    theme: str = "paper"
 
 
 def load(db_override: str | None = None) -> Settings:
@@ -46,7 +48,8 @@ def load(db_override: str | None = None) -> Settings:
         int(raw["dim"]),
         raw["base_url"].rstrip("/"),
         raw["api_key_env"],
-        float(raw.get("duplicate_threshold", 0.25)),
+        float(raw["duplicate_threshold"]),
+        raw["theme"],
     )
 
 
@@ -57,6 +60,7 @@ ALLOWED_KEYS = {
     "base_url",
     "api_key_env",
     "duplicate_threshold",
+    "theme",
 }
 
 
@@ -81,6 +85,8 @@ def write_config(home: Path, updates: dict) -> Path:
         raise ValueError("provider must be none|ollama|openai")
     if "dim" in updates and not (1 <= int(updates["dim"]) <= 8192):
         raise ValueError("dim out of range")
+    if "theme" in updates and updates["theme"] not in ("paper", "solarized"):
+        raise ValueError("theme must be paper|solarized")
     home.mkdir(parents=True, exist_ok=True)
     cfg = home / "config.toml"
     raw = tomllib.loads(cfg.read_text("utf-8")) if cfg.is_file() else {}

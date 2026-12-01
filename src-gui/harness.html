@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>RemVest bridge harness</title>
+<style>
+  body { background:#0d0b1a; color:#e8e6f5; font:14px/1.5 system-ui; padding:20px; }
+  input, button { font:inherit; padding:6px 10px; margin:2px; border-radius:8px;
+    border:1px solid #3a3560; background:#1b1836; color:#e8e6f5; }
+  button { cursor:pointer; } button:hover { border-color:#22d3ee; }
+  pre { background:#08070f; border:1px solid #3a3560; border-radius:10px;
+    padding:12px; max-height:50vh; overflow:auto; font-size:12px; }
+  .row { margin-bottom:10px; }
+</style>
+</head>
+<body>
+<h3>Phase 2 bridge harness (replaced by prototype UI in Phase 3)</h3>
+<div class="row">
+  <button id="ping">Ping</button>
+  <button id="projects">Projects</button>
+  <button id="restart">Restart daemon</button>
+</div>
+<div class="row">
+  <input id="project" value="gui-smoke" />
+  <input id="content" size="40" value="gui bridge fact about Rust" />
+  <button id="save">memory.save</button>
+</div>
+<div class="row">
+  <input id="query" value="bridge" />
+  <button id="search">memory.search</button>
+</div>
+<pre id="log"></pre>
+<script type="module">
+import { rpc, restartDaemon, onDaemonExit, onNotification } from "./api.js";
+import { state, bootstrap, saveMemory, deleteMemories, pinMemory,
+         switchProject, loadMemoriesPage, onChange } from "./state.js";
+const log = (m) => {
+  const el = document.getElementById("log");
+  el.textContent += JSON.stringify(m, null, 1) + "\n\n";
+  el.scrollTop = el.scrollHeight;
+};
+const run = (fn) => async () => {
+  try { log(await fn()); } catch (e) { log({ error: String(e) }); }
+};
+document.getElementById("ping").onclick = async () => {
+  const t0 = performance.now();
+  try {
+    const r = await rpc("ping");
+    log({ ...r, roundtrip_ms: +(performance.now() - t0).toFixed(1) });
+  } catch (e) { log({ error: String(e) }); }
+};
+document.getElementById("projects").onclick = run(() => rpc("project.list"));
+document.getElementById("save").onclick = run(() => rpc("memory.save", {
+  content: document.getElementById("content").value,
+  project: document.getElementById("project").value,
+}));
+document.getElementById("search").onclick = run(() => rpc("memory.search", {
+  query: document.getElementById("query").value,
+  project: document.getElementById("project").value,
+}));
+document.getElementById("restart").onclick = run(async () => {
+  await restartDaemon(); return { restarted: true };
+});
+onDaemonExit(() => log({ event: "daemon://exit" }));
+onNotification((p) => log({ notification: p }));
+</script>
+</body>
+</html>

@@ -256,6 +256,7 @@ def _config_get(d: Daemon, p: dict) -> dict:
         "dim": s.dim,
         "base_url": s.base_url,
         "duplicate_threshold": s.duplicate_threshold,
+        "theme": s.theme,
         "api_key_set": bool(os.environ.get(s.api_key_env)),
     }  # never the key itself
 
