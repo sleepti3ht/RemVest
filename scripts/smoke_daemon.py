@@ -139,6 +139,22 @@ def main():
         print("ok theme roundtrip + validation via config rpc")
         rpc(proc, "memory.delete", {"ids": [mid]})
         rpc(proc, "session.delete", {"id": sess["id"]})
+        rpc(
+            proc,
+            "config.set",
+            {"chat_model": "llama3.2", "temperature": 0.3, "top_k": 6, "inject": False},
+        )
+        c2 = rpc(proc, "config.get")
+        assert c2["top_k"] == 6 and c2["inject"] is False, c2
+        rpc(proc, "config.set", {"temperature": 5}, expect_error=-32602)
+        rpc(
+            proc,
+            "chat.send",
+            {"session_id": "nope", "text": "hi", "project": "smoke"},
+            expect_error=1003,
+        )
+        rpc(proc, "chat.cancel", {"stream_id": "deadbeef"}, expect_error=1000)
+        print("ok chat config roundtrip + no-provider and cancel error paths")
         assert rpc(proc, "session.messages", {"session_id": sess["id"]})["items"] == []
         print("ok delete + cascade")
     finally:

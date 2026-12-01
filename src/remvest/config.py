@@ -14,6 +14,10 @@ DEFAULTS = {
     "api_key_env": "REM_API_KEY",
     "duplicate_threshold": 0.5,
     "theme": "paper",
+    "chat_model": "llama3.2",
+    "temperature": 0.7,
+    "top_k": 4,
+    "inject": True,
 }
 
 
@@ -28,6 +32,10 @@ class Settings:
     api_key_env: str
     duplicate_threshold: float
     theme: str = "paper"
+    chat_model: str = "llama3.2"
+    temperature: float = 0.7
+    top_k: int = 4
+    inject: bool = True
 
 
 def load(db_override: str | None = None) -> Settings:
@@ -50,6 +58,10 @@ def load(db_override: str | None = None) -> Settings:
         raw["api_key_env"],
         float(raw["duplicate_threshold"]),
         raw["theme"],
+        raw["chat_model"],
+        float(raw["temperature"]),
+        int(raw["top_k"]),
+        bool(raw["inject"]),
     )
 
 
@@ -61,6 +73,10 @@ ALLOWED_KEYS = {
     "api_key_env",
     "duplicate_threshold",
     "theme",
+    "chat_model",
+    "temperature",
+    "top_k",
+    "inject",
 }
 
 
@@ -87,6 +103,14 @@ def write_config(home: Path, updates: dict) -> Path:
         raise ValueError("dim out of range")
     if "theme" in updates and updates["theme"] not in ("paper", "solarized"):
         raise ValueError("theme must be paper|solarized")
+    if "chat_model" in updates and not str(updates["chat_model"]).strip():
+        raise ValueError("chat_model must be non-empty")
+    if "temperature" in updates and not (0.0 <= float(updates["temperature"]) <= 2.0):
+        raise ValueError("temperature out of range")
+    if "top_k" in updates and not (1 <= int(updates["top_k"]) <= 20):
+        raise ValueError("top_k out of range")
+    if "inject" in updates and not isinstance(updates["inject"], bool):
+        raise ValueError("inject must be bool")
     home.mkdir(parents=True, exist_ok=True)
     cfg = home / "config.toml"
     raw = tomllib.loads(cfg.read_text("utf-8")) if cfg.is_file() else {}

@@ -565,3 +565,29 @@ def hybrid_search(
     # 7. Sort by RRF score (higher = better) and return top-limit
     fused.sort(key=lambda x: x["score"], reverse=True)
     return fused[:limit]
+
+
+def get_session(s: Store, sid: str) -> dict | None:
+    row = s.conn.execute(
+        "SELECT id, project, title, created_at FROM sessions WHERE id=?", (sid,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def append_message_at(
+    db_path, sid: str, role: str, content: str, injected: int = 0
+) -> int:
+    """Worker-thread-safe append: own short-lived connection (WAL + busy_timeout)."""
+    conn = sqlite3.connect(str(db_path), timeout=5.0)
+    try:
+        conn.execute("PRAGMA foreign_keys=ON")
+        cur = conn.execute(
+            "INSERT INTO messages(session_id,role,content,injected) VALUES(?,?,?,?)",
+            (sid, role, content, injected),
+        )
+        conn.commit()
+        return cur.lastrowid
+    except sqlite3.IntegrityError as e:
+        raise StoreError("session not found") from e
+    finally:
+        conn.close()
