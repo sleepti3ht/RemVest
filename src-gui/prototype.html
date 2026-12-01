@@ -997,6 +997,16 @@ document.addEventListener('keydown',e=>{
   loop();
   document.addEventListener('visibilitychange',()=>{running=!document.hidden;if(running)loop();else cancelAnimationFrame(raf);});
 })();
+onChange((patch) => {
+  if (patch.kind === "error") console.error("[state]", patch.message);
+  if (patch.kind === "conn_lost") {
+    log({ event: "daemon://exit", hint: "use Restart daemon to recover" });
+  }
+  if (patch.kind === "duplicate") {
+    log({ duplicate: patch.dup, hint: "force_duplicate=true via --force flag" });
+  }
+});
+bootstrap();
 </script>
 </body>
 </html>

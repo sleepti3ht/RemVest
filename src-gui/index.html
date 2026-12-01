@@ -32,6 +32,8 @@
 <pre id="log"></pre>
 <script type="module">
 import { rpc, restartDaemon, onDaemonExit, onNotification } from "./api.js";
+import { state, bootstrap, saveMemory, deleteMemories, pinMemory,
+         switchProject, loadMemoriesPage, onChange } from "./state.js";
 const log = (m) => {
   const el = document.getElementById("log");
   el.textContent += JSON.stringify(m, null, 1) + "\n\n";
