@@ -7,6 +7,7 @@ build/
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/
+_internal/
 
 src-tauri/target/
 src-tauri/gen/schemas/
@@ -29,3 +30,5 @@ Thumbs.db
 *.icns
 *.ico
 src-tauri/icons/*.png
+
+remvest-daemon.spec
