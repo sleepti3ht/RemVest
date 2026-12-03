@@ -302,7 +302,8 @@ def _chat_send(d: Daemon, p: dict) -> dict:
     if d.settings.inject:
         vec = d.embed(text)
         items = db.hybrid_search(d.store, vec, text, project, d.settings.top_k)
-    db.append_message(d.store, sid, "user", text)
+    if _param(p, "persist_user", bool, False, True):
+        db.append_message(d.store, sid, "user", text)
     hist = db.list_messages(d.store, sid, limit=8)[0]
     facts = (
         "\n".join(f"[{i + 1}] {r['content']}" for i, r in enumerate(items))
