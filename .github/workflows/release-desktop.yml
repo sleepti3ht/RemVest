@@ -21,6 +21,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e . pyinstaller
+      - name: Regenerate assets from tracked source
+        run: |
+          python scripts/strip_bg.py --tol 32
+          Copy-Item assets/icon.png src-gui/logo.png -Force
+      - name: Generate platform icons
+        run: cargo tauri icon assets/icon.png -o src-tauri/icons
+        working-directory: src-tauri
       - run: python -m PyInstaller --noconfirm --onedir --console --name remvest-daemon --paths src --collect-all sqlite_vec scripts/sidecar_entry.py
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo install tauri-cli --version "^2" --locked
