@@ -1,134 +1,101 @@
 # RemVest
 
-> Keep the context. Forget the noise.
+**Your brain, not a context window.** Local-first memory for LLMs: you highlight what
+matters, RemVest stores it as curated facts, and only those facts get injected into
+model prompts — via hybrid retrieval, not raw chat history.
 
-**Explicit memory for LLMs.** You highlight a fact, press one key, it lands in a local
-index. No auto-summarization, no hallucinated compression, no cloud.
+[![PyPI](https://img.shields.io/pypi/v/remvest.svg)](https://pypi.org/project/remvest/)
+[![CI](https://github.com/sleepti3ht/remvest/actions/workflows/publish.yml/badge.svg)](https://github.com/sleepti3ht/remvest/actions)
 
-`rem` is the CLI. MCP connects it to Claude Desktop / Cursor.
+## Why
 
-## Why not mem0 / Letta / basic-memory?
+Long chats degrade: models lose facts in the middle of noisy context ("lost in the
+middle") and forget everything across sessions. Auto-summarization decides *for* you
+what is worth remembering — and hallucinates. RemVest keeps the human in the loop:
 
-Those decide *for you* what is worth remembering. RemVest does not.
-Capture is human-initiated, storage is a plain file you own, and every fact can be
-dumped to Markdown and committed to Git.
+- **Highlight-to-Memory** — select text in any reply, save it as a curated fact.
+- **Brain injection** — each prompt receives only the top-K matching facts, with a
+  visible "pulled N curated facts" note.
+- **Hybrid retrieval** — sqlite-vec KNN + FTS5 trigram fused by Reciprocal Rank Fusion.
+- **Local-first** — one SQLite file on your disk. No telemetry, no cloud lock-in,
+  Markdown/JSON export.
+
+## Components
+
+| Component | Entry point | Purpose |
+|---|---|---|
+| CLI | `remv` | save / search / export / import / reindex / bench / doctor / config |
+| MCP server | `remvest-mcp` | memory tools for Claude Desktop, Cursor, any MCP client |
+| Resident daemon | `remvest-daemon` | NDJSON JSON-RPC over stdio; powers the desktop GUI |
+| Desktop app | RemVest (Tauri 2) | chat client with the Memory Brain panel |
+
+## Architecture
+
+```
+WebView (vanilla JS)
+   | invoke / events            <- only boundary; no network in webview
+Tauri shell (Rust)
+   | NDJSON over stdin/stdout   <- pending-map correlation, caps, graceful shutdown
+remvest-daemon (Python)
+   | SQLite WAL (~/.remvest/memory.db)
+   |   memory + memory_vec (sqlite-vec, partition key = project)
+   |   memory_fts (FTS5 trigram) + sessions/messages (schema v2)
+   | httpx -> Ollama / OpenAI-compatible (keys stay in daemon env)
+```
 
 ## Install
 
 ```bash
 pip install remvest
-rem init
-ollama pull nomic-embed-text     # optional: without it, full-text search still works
-````
-
-> **Windows / cmd.exe:** `rem` is a built-in comment command. Use `remv` or `rem.exe`.
-> PowerShell is unaffected.
-
-```markdown
-## Quick start
-
-```bash
-remv init                          # zero-dep: works without Ollama
-remv save "Project X uses Rust" --project x
-remv save --from-clipboard         # MVP of highlight-to-memory
-remv search "what language is X"   # FTS5 trigram search
-remv doctor                        # diagnose installation
-remv export --format md            # deterministic Markdown dump
+remv doctor          # checks sqlite-vec, FTS5, provider connectivity
 ```
 
-Semantic search (optional upgrade):
+Semantic search is opt-in: default provider is `none` (FTS5 only, zero dependencies).
+Enable embeddings with `remv config --provider ollama` (local) or `openai`
+(any OpenAI-compatible endpoint; key via `REM_API_KEY` env).
+
+Desktop (Windows): installer attached to GitHub Releases (v0.3.0+), or build from
+source — see `src-tauri/`.
+
+## Quickstart
 
 ```bash
-ollama pull nomic-embed-text
-remv config --provider ollama
-remv search "what language is X"   # now uses vector KNN
+remv save "RemVest uses sqlite-vec 0.1.9 for partitioned KNN" --project demo
+remv search "which vector engine?" --project demo
+remv bench           # recall@5 + latency percentiles on an isolated fixture
+remv export --format md
 ```
 
-## One-key capture (the actual MVP of highlight-to-memory)
-
-Bind a global hotkey to `remv save --from-clipboard`:
-
-* **Windows** — AutoHotkey v2: `#!m:: { A_Clipboard:=""; Send "^c"; ClipWait 1; Run 'remv.exe save --from-clipboard',,"Hide" }`
-* **macOS** — Shortcuts → Run Shell Script, assign a service shortcut
-* **Linux** — GNOME/KDE custom shortcut
-
-Select text anywhere → one keystroke → it is in memory. No GUI required.
-
-## MCP
+MCP client config (Claude Desktop example):
 
 ```json
-{ "mcpServers": { "remvest": { "command": "remv", "args": ["mcp"] } } }
+{ "mcpServers": { "remvest": { "command": "remvest-mcp" } } }
 ```
 
-Tools: `save_memory`, `search_memory`, `list_projects`.
-Always pass `project` explicitly — the server does not inherit your shell's CWD.
+## Benchmarks (v0.2 fixture, local Ollama)
 
-## Architecture
+| Mode | recall@5 | search p95 |
+|---|---|---|
+| FTS5 only | 0.850 | 0.2 ms |
+| Vector only | 1.000 | 3.6 ms |
+| Hybrid (RRF k=60) | 1.000 | 11.1 ms |
 
-| Layer  | Choice                                   | Rationale                            |
-| ------ | ---------------------------------------- | ------------------------------------ |
-| CLI    | typer                                    | short-lived sync process             |
-| Index  | SQLite + sqlite-vec (partition per project) | zero-server, pre-filtered KNN     |
-| Fallback | FTS5 `trigram`                         | works offline and with Cyrillic      |
-| Embeddings | Ollama `/api/embed` or OpenAI-compatible | no 2 GB torch install            |
-| Protocol | MCP stdio                              | no HTTP surface, no auth to leak     |
+Embedding p95 ~230 ms (network to local Ollama, outside search spec).
+GUI IPC round-trip: 2.2-2.7 ms (resident daemon, not spawn-per-call).
+Reproduce: `remv bench --json`.
 
-Data lives in `~/.remvest/` (override: `REM_HOME`). The DB stores its own embedding
-model and dimension — swapping models is rejected, not silently corrupted.
+## Security
 
-## Safety
+- Credential gate: clipboard/saved content matching secret patterns is refused
+  unless explicitly forced.
+- Retrieved memory is returned to agents as **untrusted data**, never instructions.
+- API keys never enter the webview; `config.get` exposes only `api_key_set`.
+- Schema migrations run under `BEGIN IMMEDIATE`; v1 databases upgrade atomically.
 
-* Clipboard capture is scanned for credentials and refused unless `--force`.
-* Retrieved memory is returned to agents as untrusted data, length-capped.
-* Add `.remvest/` to `.gitignore`. Export deliberately, review before committing.
-* No telemetry. No network calls except your configured embedding provider.
+## Roadmap (v0.4)
 
-## Roadmap
-
-### v0.1 — MVP
-
-* [x] `init` / `save` / `search` / `export` / `mcp` / `doctor`
-* [x] `--from-clipboard`, `--stdin`, hotkey recipe
-* [x] sqlite-vec KNN with per-project partition key
-* [x] FTS5 trigram fallback when the embedder is down
-* [x] Dedup by `(project, content_hash)`
-* [x] Credential gate on capture
-* [ ] PyPI publish via trusted publishing (OIDC)
-
-### v0.2 — Retrieval quality
-
-* [ ] `rem import` (round-trip with export, idempotent by hash)
-* [ ] `rem reindex` (model/dimension migration)
-* [ ] Hybrid search: BM25 + vector via Reciprocal Rank Fusion
-* [ ] Near-duplicate detection (cosine > 0.97)
-* [ ] `rem bench`: recall@5 and p95 latency on a fixed fixture
-
-### v0.3 — Capture surfaces
-
-* [ ] Browser extension (selection → local capture)
-* [ ] Tauri 2 manager: browse, edit, prune, project switcher
-* [ ] Raw chat log archive (`raw/`) kept separate from the curated index
-
-### v1.0 — Multi-device
-
-* [ ] Sync via export/import or CRDT layer. **Never sync a live WAL database.**
-* [ ] Optional Postgres + pgvector behind the same repository interface
-* [ ] Optional Go MCP binary if startup latency becomes a complaint
-
-### Non-goals
-
-Automatic summarization · hosted storage · chat UI · telemetry.
-
-## Metrics that define "done" for v0.1
-
-| Metric                        | Target    |
-| ----------------------------- | --------- |
-| recall@5, 100-fact fixture    | ≥ 0.90    |
-| search p95 (local, warm)      | < 50 ms   |
-| save p95 (Ollama warm)        | < 400 ms  |
-| CLI cold start                | < 200 ms  |
-| install footprint (no models) | < 20 MB   |
-| bytes written to stdout in MCP mode outside JSON-RPC | 0 |
+Fact-conflict UX (supersede/replace prompts), JSON import, `remv re-embed`,
+system tray + global capture hotkey, near-duplicate detection in MCP.
 
 ## License
 
