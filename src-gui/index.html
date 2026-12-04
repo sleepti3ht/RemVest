@@ -776,41 +776,49 @@ async function sendMessage(){
   t.value='';autoGrow();renderChat();renderLeft();beep('send');
   await runAssistant(s,text);
 }
-async function runAssistant(s,userText,persistUser=true){
-  const am={id:uid(),role:'assistant',content:'',ts:Date.now(),injected:0};
-  let resp=null;
-  try{
-    resp=await rpc('chat.send',{session_id:s.id,text:userText,project:S.activeProjectId,persist_user:persistUser});
-  }catch(e){
-    const msg=String(e);
-    if(!/1003/.test(msg)){toast(msg,'danger');return;}
-    // No chat provider: persist user here, then retrieval preview (Phase-3 behaviour)
-    if(persistUser){try{await rpc('session.append',{session_id:s.id,role:'user',content:userText});}catch(e2){toast('message persist failed: '+e2,'danger');}}
-    let items=[];
-    if(S.settings.inject){try{items=(await rpc('memory.search',{query:userText,project:S.activeProjectId,limit:S.settings.topK})).items;}catch(e2){}}
-    am.injected=items.length;
-    s.messages.push(am);renderChat();
-    const bodyEl=$(`.msg[data-id="${am.id}"] .msg-body`);
-    const reply=items.length
-      ?`**Retrieval preview** — chat provider is off, so no model streaming.\n\nYour brain returned **${items.length}** curated ${items.length===1?'fact':'facts'} (hybrid RRF):\n\n${items.map(m=>'- '+m.content).join('\n')}\n\nEnable Ollama or OpenAI-compat in Settings to stream real answers.`
-      :`**Retrieval preview** — no matching facts in this project's brain yet.\n\nHighlight something important in any message, or add a fact manually; it will be pulled in next time.`;
-    await typeInto(am,bodyEl,reply,8);
-    try{const r=await rpc('session.append',{session_id:s.id,role:'assistant',content:am.content,injected:items.length});am.id=r.message.id;}catch(e2){}
-    renderChat();return;
-  }
-  am.injected=resp.injected;
-  s.messages.push(am);renderChat();
-  const bodyEl=$(`.msg[data-id="${am.id}"] .msg-body`);
-  if(bodyEl)bodyEl.innerHTML='<div class="ferro"></div>';
-  updateCtxChip(resp.injected);
-  streamId=resp.stream_id;streamFinalized=false;streaming=true;setSendStop(true);
-  // Hung-stream watchdog: provider died mid-stream without chat.error
-  setTimeout(()=>{
-    if(streamId===resp.stream_id&&!streamFinalized){
-      streamFinalized=true;streaming=false;setSendStop(false);streamId=null;
-      am.content=am.content||'_(stream stalled)_';renderChat();toast('stream stalled','warn');
+async function runAssistant(s, userText, persistUser = true) {
+  const am = { id: uid(), role: "assistant", content: "", ts: Date.now(), injected: 0 };
+  let resp = null;
+  try {
+    resp = await rpc("chat.send", {
+      session_id: s.id, text: userText, project: S.activeProjectId,
+      persist_user: persistUser,
+    });
+  } catch (e) {
+    const msg = String(e);
+    if (!/1003/.test(msg)) { toast(msg, "danger"); return; }
+    // Fallback: provider=none, show retrieval preview
+    if (persistUser) {
+      try { await rpc("session.append", { session_id: s.id, role: "user", content: userText }); }
+      catch (e2) { toast("message persist failed: " + e2, "danger"); }
     }
-  },120000);
+    let items = [];
+    if (S.settings.inject) {
+      try { items = (await rpc("memory.search", { query: userText, project: S.activeProjectId, limit: S.settings.topK })).items; }
+      catch (e2) {}
+    }
+    am.injected = items.length;
+    s.messages.push(am); renderChat();
+    const bodyEl = $(`.msg[data-id="${am.id}"] .msg-body`);
+    const reply = items.length
+      ? `**Retrieval preview** — chat provider is off, so no model streaming.\n\nYour brain returned **${items.length}** curated ${items.length === 1 ? "fact" : "facts"} (hybrid RRF):\n\n${items.map(m => "- " + m.content).join("\n")}\n\nEnable Ollama or OpenAI-compat in Settings to stream real answers.`
+      : `**Retrieval preview** — no matching facts in this project's brain yet.\n\nHighlight something important in any message, or add a fact manually; it will be pulled in next time.`;
+    await typeInto(am, bodyEl, reply, 8);
+    try { const r = await rpc("session.append", { session_id: s.id, role: "assistant", content: am.content, injected: items.length }); am.id = r.message.id; } catch (e2) {}
+    renderChat(); return;
+  }
+  am.injected = resp.injected;
+  s.messages.push(am); renderChat();
+  const bodyEl = $(`.msg[data-id="${am.id}"] .msg-body`);
+  if (bodyEl) bodyEl.innerHTML = '<div class="ferro"></div>';
+  updateCtxChip(resp.injected);
+  streamId = resp.stream_id; streamFinalized = false; streaming = true; setSendStop(true);
+  setTimeout(() => {
+    if (streamId === resp.stream_id && !streamFinalized) {
+      streamFinalized = true; streaming = false; setSendStop(false); streamId = null;
+      am.content = am.content || "_(stream stalled)_"; renderChat(); toast("stream stalled", "warn");
+    }
+  }, 120000);
 }
 function setSendStop(on){
   const b=$('#sendBtn');b.classList.toggle('stop',on);

@@ -9,5 +9,5 @@ export async function rpc(method, params = {}) {
 
 export const restartDaemon = () => invoke("daemon_restart");
 export const onDaemonExit = (fn) => listen("daemon://exit", fn);
-export const onNotification = (fn) =>
+export const onNotification = (fn) => listen("daemon://notification", (e) => fn(e.payload));
   listen("daemon://notification", (e) => fn(e.payload));

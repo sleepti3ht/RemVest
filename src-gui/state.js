@@ -140,3 +140,26 @@ onDaemonExit(() => {
   state.conn = "off";
   emit({ kind: "conn_lost" });
 });
+onNotification((n) => {
+  const p = n.params || {};
+  if (p.stream_id !== streamId || streamFinalized) return;
+  const s = activeSess();
+  const am = s && s.messages[s.messages.length - 1];
+  if (!am || am.role !== "assistant") return;
+  if (n.method === "chat.chunk") {
+    am.content += p.delta;
+    const bodyEl = $(`.msg[data-id="${am.id}"] .msg-body`);
+    if (bodyEl && document.body.contains(bodyEl)) {
+      bodyEl.innerHTML = md(am.content);
+      $("#thread").scrollTop = $("#thread").scrollHeight;
+    }
+  } else if (n.method === "chat.done") {
+    streamFinalized = true; streaming = false; setSendStop(false); streamId = null;
+    am.content = p.content; am.id = p.message_id; am.injected = p.injected;
+    updateCtxChip(p.injected || 0); renderChat();
+  } else if (n.method === "chat.error") {
+    streamFinalized = true; streaming = false; setSendStop(false); streamId = null;
+    am.content = "⚠️ " + p.message; renderChat();
+    toast("chat stream failed: " + p.message, "danger");
+  }
+});
