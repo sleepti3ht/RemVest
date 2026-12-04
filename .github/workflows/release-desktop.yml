@@ -39,7 +39,9 @@ jobs:
 
       - name: Generate platform icons
         run: cargo tauri icon assets/icon.png -o src-tauri/icons
-
+      - name: Clean winres cache
+        run: cargo clean -p remvest-desktop
+        working-directory: src-tauri
       - name: Build NSIS installer
         run: cargo tauri build
         working-directory: src-tauri
