@@ -51,7 +51,8 @@ def stream_chat(s: Settings, messages: list[dict], cancel: threading.Event):
             client.stream("POST", url, json=payload, headers=headers) as r,
         ):
             if r.status_code >= 400:
-                raise ChatUnavailable(f"provider HTTP {r.status_code}")
+                body = r.read().decode("utf-8", "replace")[:200]
+                raise ChatUnavailable(f"provider HTTP {r.status_code}: {body}")
             for line in r.iter_lines():
                 if cancel.is_set():
                     return

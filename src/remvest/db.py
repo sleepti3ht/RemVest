@@ -506,7 +506,7 @@ def hybrid_search(
               SELECT rowid AS id, distance FROM memory_vec
               WHERE embedding MATCH ? AND k = ? AND project = ?
             )
-            SELECT m.id, m.content, m.tags, knn.distance AS score, 'vector' AS mode
+            SELECT m.id, m.content, m.tags, m.created_at, knn.distance AS score, 'vector' AS mode
             FROM knn JOIN memory m ON m.id = knn.id
             ORDER BY knn.distance LIMIT ?""",
             (serialize_float32(vec), fetch_top, project, fetch_top),
@@ -526,7 +526,7 @@ def hybrid_search(
 
         rows = s.conn.execute(
             """
-            SELECT m.id, m.content, m.tags, bm25(memory_fts) AS score, 'fts' AS mode
+            SELECT m.id, m.content, m.tags, m.created_at, bm25(memory_fts) AS score, 'fts' AS mode
             FROM memory_fts JOIN memory m ON m.id = memory_fts.rowid
             WHERE memory_fts MATCH ? AND m.project = ?
             ORDER BY score LIMIT ?""",

@@ -531,7 +531,7 @@ let S={
   projects:[],memories:[],sessions:[],
   activeProjectId:null,activeSessionId:null,
   settings:{provider:'none',baseUrl:'http://127.0.0.1:11434',model:'nomic-embed-text',
-            chatModel:'llama3.2',temperature:0.7,topK:4,inject:true,theme:'paper',apiKeySet:false},
+            chatModel:'llama3.2',temperature:0.7,topK:4,inject:true,sound:true,theme:'paper',apiKeySet:false},
   ui:{view:'all',search:'',sort:'recent',selected:[],conn:'off'},
 };
 function persist(){} // no-op: every mutation goes through RPC
@@ -803,7 +803,9 @@ async function runAssistant(s, userText, persistUser = true) {
     const reply = items.length
       ? `**Retrieval preview** — chat provider is off, so no model streaming.\n\nYour brain returned **${items.length}** curated ${items.length === 1 ? "fact" : "facts"} (hybrid RRF):\n\n${items.map(m => "- " + m.content).join("\n")}\n\nEnable Ollama or OpenAI-compat in Settings to stream real answers.`
       : `**Retrieval preview** — no matching facts in this project's brain yet.\n\nHighlight something important in any message, or add a fact manually; it will be pulled in next time.`;
-    await typeInto(am, bodyEl, reply, 8);
+    streaming=true;setSendStop(true);
+    await typeInto(am,bodyEl,reply,8);
+    streaming=false;setSendStop(false);
     try { const r = await rpc("session.append", { session_id: s.id, role: "assistant", content: am.content, injected: items.length }); am.id = r.message.id; } catch (e2) {}
     renderChat(); return;
   }
@@ -1066,8 +1068,12 @@ $$('#provSeg button[data-prov="demo"]').forEach(b=>b.remove()); // demo layer is
 $('#input').addEventListener('input',autoGrow);
 $('#input').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(streaming)return;sendMessage();}});
 $('#sendBtn').onclick=()=>{
-  if(streaming&&streamId){rpc('chat.cancel',{stream_id:streamId}).catch(e=>toast('cancel failed: '+e,'danger'));}
-  else if(!streaming){sendMessage();}
+  if(streaming&&streamId){rpc('chat.cancel',{stream_id:streamId}).catch(e=>{
+    if(/1000/.test(String(e))){streaming=false;setSendStop(false);streamId=null;toast('Stream already finished','info');}
+    else toast('cancel failed: '+e,'danger');
+  });}
+  else if(streaming){streaming=false;setSendStop(false);}
+  else sendMessage();
 };
 $('#newSess').onclick=async()=>{try{const ns=await newSession(S.activeProjectId);S.activeSessionId=ns.id;renderChat();renderLeft();closePanels();$('#input').focus();}catch(e){toast('session create failed: '+e,'danger');}};
 $('#newProj').onclick=openProjModal;
@@ -1081,6 +1087,7 @@ $('#themeBtn').onclick=async()=>{
   try{await rpc('config.set',{theme:next});}catch(e){toast('theme save failed: '+e,'danger');return;}
   applyTheme(next);toast(next==='solarized'?'Solarized light':'Paper light','info');
 };
+$('#soundBtn').onclick=()=>{S.settings.sound=!S.settings.sound;$('#soundBtn').classList.toggle('active',S.settings.sound);if(S.settings.sound)beep('pin');toast(S.settings.sound?'Sound on':'Sound off','info');};
 $('#addFact').onclick=()=>openDrawer(null);
 $('#ctxChip').onclick=()=>{if(window.innerWidth<=1180)document.body.classList.toggle('show-brain');else $('#memSearch').focus();};
 $('#memSearch').addEventListener('input',e=>{S.ui.search=e.target.value;runBrainSearch(e.target.value.trim());});
@@ -1134,20 +1141,22 @@ onDaemonExit(()=>{S.ui.conn='off';updateComposer();toast('Daemon connection lost
 onNotification((n)=>{
   const p=n.params||{};
   if(p.stream_id!==streamId||streamFinalized)return;
+  if(n.method==='chat.done'||n.method==='chat.error'){
+    streamFinalized=true;streaming=false;setSendStop(false);streamId=null;
+  }
   const s=activeSess();
   const am=s&&s.messages[s.messages.length-1];
-  if(!am||am.role!=='assistant')return;
   if(n.method==='chat.chunk'){
+    if(!am||am.role!=='assistant')return;
     am.content+=p.delta;
     const bodyEl=$(`.msg[data-id="${am.id}"] .msg-body`);
     if(bodyEl&&document.body.contains(bodyEl)){bodyEl.innerHTML=md(am.content);$('#thread').scrollTop=$('#thread').scrollHeight;}
   }else if(n.method==='chat.done'){
-    streamFinalized=true;streaming=false;setSendStop(false);streamId=null;
-    am.content=p.content;am.id=p.message_id;am.injected=p.injected;
+    if(am&&am.role==='assistant'){am.content=p.content;am.id=p.message_id;am.injected=p.injected;}
     updateCtxChip(p.injected||0);renderChat();
   }else if(n.method==='chat.error'){
-    streamFinalized=true;streaming=false;setSendStop(false);streamId=null;
-    am.content='⚠️ '+p.message;renderChat();toast('chat stream failed: '+p.message,'danger');
+    if(am&&am.role==='assistant')am.content='⚠️ '+p.message;
+    renderChat();toast('chat stream failed: '+p.message,'danger');
   }
 });
 (function(){
