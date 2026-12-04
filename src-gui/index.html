@@ -474,7 +474,7 @@ html[data-theme="solarized"] .brain-title .bi{background:rgba(38,139,210,.12);bo
   <div class="modal-card">
     <div class="modal-head"><div class="mi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1Z"/><path d="M4 22v-7"/></svg></div><div style="flex:1"><h3>Provider & Model</h3><p>Local-first via Ollama, or any OpenAI-compatible aggregator.</p></div><button class="icon-btn" data-close="settings" style="width:32px;height:32px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
     <div class="modal-body">
-      <div class="field"><label>Provider</label><div class="seg" id="provSeg"><button data-prov="demo"><b>Demo</b><small>offline sample</small></button><button data-prov="ollama"><b>Ollama</b><small>local-first</small></button><button data-prov="openai"><b>OpenAI-compat</b><small>aggregator</small></button></div></div>
+      <div class="field"><label>Provider</label><div class="seg" id="provSeg"><button data-prov="none"><b>FTS only</b><small>no LLM</small></button><button data-prov="ollama"><b>Ollama</b><small>local-first</small></button><button data-prov="openai"><b>OpenAI-compat</b><small>aggregator</small></button></div></div>
       <div id="provFields"></div>
       <div class="conn-test hidden" id="connTest"></div>
       <div class="field"><label>Temperature <span style="color:var(--faint);text-transform:none;letter-spacing:0">— creativity</span></label><div class="range-row"><input type="range" id="tempRange" min="0" max="1.5" step="0.1"><span class="rv" id="tempVal">0.7</span></div></div>
@@ -989,7 +989,7 @@ function renderSettings(){
   const st=S.settings;
   $$('#provSeg button').forEach(b=>b.classList.toggle('on',b.dataset.prov===st.provider));
   const f=$('#provFields');
-  const chatField=`<div class="field"><label>Chat model (Phase 4)</label><input id="fChat" value="${esc(st.chatModel)}" placeholder="llama3.2"><div class="hint">Used by chat.send once streaming lands; stored locally for now.</div></div>`;
+  const chatField=`<div class="field"><label>Chat model</label><input id="fChat" value="${esc(st.chatModel)}" placeholder="llama3.2:3b"><div class="hint">Chat-capable model only — not the embedding model. Streamed by chat.send; persisted in config.toml.</div></div>`;
   if(st.provider==='none'){
     f.innerHTML=`<div class="conn-test ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>FTS-only mode — zero-dependency full-text search. Pick Ollama or OpenAI-compat to enable semantic embeddings.</div>`+chatField;
   }else if(st.provider==='ollama'){
@@ -1002,7 +1002,16 @@ function renderSettings(){
   $('#connTest').classList.add('hidden');
   const b=$('#fBase'),em=$('#fEmbed'),ch=$('#fChat');
   if(b)b.onchange=async()=>{try{await rpc('config.set',{base_url:b.value});st.baseUrl=b.value;toast('Base URL saved','ok');}catch(e){toast('config failed: '+e,'danger');}};
-  if(em)em.onchange=async()=>{try{await rpc('config.set',{model:em.value});st.model=em.value;toast('Embedding model saved','ok');}catch(e){toast(String(e).includes('reindex')?'Model changed — run `remv reindex` to rebuild vectors':'config failed: '+e,'warn');}};
+  if(em)em.onchange=async()=>{
+    try{
+      await rpc('config.set',{model:em.value});
+      st.model=em.value;
+      toast('Embedding model saved','ok');
+    }catch(e){
+      em.value=st.model;
+      toast(String(e).includes('reindex') ? 'Model changed — run remv reindex to rebuild vectors' : 'config failed: '+e, 'warn');
+    }
+  };
   if(ch)ch.onchange=async()=>{st.chatModel=ch.value;updateComposer();try{await rpc('config.set',{chat_model:ch.value});toast('Chat model saved','ok');}catch(e){toast('config failed: '+e,'danger');}};
 }
 async function testConnection(){
@@ -1064,7 +1073,6 @@ async function createProject(){
 function renderAll(){renderLeft();renderChat();renderBrain();updateComposer();}
 
 // --- Wiring ---
-$$('#provSeg button[data-prov="demo"]').forEach(b=>b.remove()); // demo layer is gone
 $('#input').addEventListener('input',autoGrow);
 $('#input').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(streaming)return;sendMessage();}});
 $('#sendBtn').onclick=()=>{

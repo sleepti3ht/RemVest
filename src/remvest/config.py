@@ -103,6 +103,11 @@ def write_config(home: Path, updates: dict) -> Path:
         raise ValueError("dim out of range")
     if "theme" in updates and updates["theme"] not in ("paper", "solarized"):
         raise ValueError("theme must be paper|solarized")
+    if "model" in updates:
+        m = str(updates["model"]).strip()
+        if not m or m in ("none", "ollama", "openai"):
+            raise ValueError("model must be a model name, not a provider")
+        updates["model"] = m
     if "chat_model" in updates and not str(updates["chat_model"]).strip():
         raise ValueError("chat_model must be non-empty")
     if "temperature" in updates and not (0.0 <= float(updates["temperature"]) <= 2.0):
