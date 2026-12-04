@@ -13,7 +13,10 @@ src-tauri/target/
 src-tauri/gen/schemas/
 node_modules/
 src-gui/dist/
-src-tauri/icons/
+src-tauri/icons/*
+!src-tauri/icons/icon.ico
+!src-tauri/icons/32x32.png
+!src-tauri/icons/128x128.png
 
 .remvest/
 *.db
@@ -26,9 +29,5 @@ memory.md
 .idea/
 .DS_Store
 Thumbs.db
-
-*.icns
-*.ico
-src-tauri/icons/*.png
 
 remvest-daemon.spec
