@@ -810,6 +810,7 @@ async function runAssistant(s, userText, persistUser = true) {
     renderChat(); return;
   }
   am.injected = resp.injected;
+  am.stream_id = resp.stream_id;
   s.messages.push(am); renderChat();
   const bodyEl = $(`.msg[data-id="${am.id}"] .msg-body`);
   if (bodyEl) bodyEl.innerHTML = '<div class="ferro"></div>';
@@ -818,7 +819,7 @@ async function runAssistant(s, userText, persistUser = true) {
   setTimeout(() => {
     if (streamId === resp.stream_id && !streamFinalized) {
       streamFinalized = true; streaming = false; setSendStop(false); streamId = null;
-      am.content = am.content || "_(stream stalled)_"; renderChat(); toast("stream stalled", "warn");
+      am.content=am.content||'_(stream stalled)_';delete am.stream_id;renderChat();toast('stream stalled','warn');
     }
   }, 120000);
 }
@@ -1012,7 +1013,7 @@ function renderSettings(){
       toast(String(e).includes('reindex') ? 'Model changed — run remv reindex to rebuild vectors' : 'config failed: '+e, 'warn');
     }
   };
-  if(ch)ch.onchange=async()=>{st.chatModel=ch.value;updateComposer();try{await rpc('config.set',{chat_model:ch.value});toast('Chat model saved','ok');}catch(e){toast('config failed: '+e,'danger');}};
+  if(ch)ch.onchange=async()=>{const prev=st.chatModel;st.chatModel=ch.value;updateComposer();try{await rpc('config.set',{chat_model:ch.value});toast('Chat model saved','ok');}catch(e){st.chatModel=prev;ch.value=prev;updateComposer();toast('config failed: '+e,'warn');}};
 }
 async function testConnection(){
   const ct=$('#connTest');ct.className='conn-test load';ct.classList.remove('hidden');
@@ -1148,23 +1149,25 @@ document.addEventListener('keydown',e=>{
 onDaemonExit(()=>{S.ui.conn='off';updateComposer();toast('Daemon connection lost','danger','Settings → Test connection restarts it');});
 onNotification((n)=>{
   const p=n.params||{};
-  if(p.stream_id!==streamId||streamFinalized)return;
-  if(n.method==='chat.done'||n.method==='chat.error'){
-    streamFinalized=true;streaming=false;setSendStop(false);streamId=null;
-  }
-  const s=activeSess();
-  const am=s&&s.messages[s.messages.length-1];
+  if(!p.stream_id)return;
+  const find=()=>{for(const s of S.sessions){const m=s.messages.find(x=>x.stream_id===p.stream_id);if(m)return m;}return null;};
   if(n.method==='chat.chunk'){
-    if(!am||am.role!=='assistant')return;
+    if(p.stream_id!==streamId||streamFinalized)return;
+    const am=find();if(!am)return;
     am.content+=p.delta;
     const bodyEl=$(`.msg[data-id="${am.id}"] .msg-body`);
     if(bodyEl&&document.body.contains(bodyEl)){bodyEl.innerHTML=md(am.content);$('#thread').scrollTop=$('#thread').scrollHeight;}
-  }else if(n.method==='chat.done'){
-    if(am&&am.role==='assistant'){am.content=p.content;am.id=p.message_id;am.injected=p.injected;}
-    updateCtxChip(p.injected||0);renderChat();
-  }else if(n.method==='chat.error'){
-    if(am&&am.role==='assistant')am.content='⚠️ '+p.message;
-    renderChat();toast('chat stream failed: '+p.message,'danger');
+  }else if(n.method==='chat.done'||n.method==='chat.error'){
+    const am=find();
+    if(p.stream_id===streamId&&!streamFinalized){streamFinalized=true;streaming=false;setSendStop(false);streamId=null;}
+    if(am){
+      if(n.method==='chat.done'){am.content=p.content;am.id=p.message_id;am.injected=p.injected;updateCtxChip(p.injected||0);}
+      else{am.content='⚠️ '+p.message;}
+      delete am.stream_id;
+      const cur=activeSess();
+      if(cur&&cur.messages.includes(am))renderChat();
+    }
+    if(n.method==='chat.error')toast('chat stream failed: '+p.message,'danger');
   }
 });
 (function(){

@@ -108,8 +108,11 @@ def write_config(home: Path, updates: dict) -> Path:
         if not m or m in ("none", "ollama", "openai"):
             raise ValueError("model must be a model name, not a provider")
         updates["model"] = m
-    if "chat_model" in updates and not str(updates["chat_model"]).strip():
-        raise ValueError("chat_model must be non-empty")
+    if "chat_model" in updates:
+        cm = str(updates["chat_model"]).strip()
+        if not cm or cm in ("none", "ollama", "openai"):
+            raise ValueError("chat_model must be a model name, not a provider")
+        updates["chat_model"] = cm
     if "temperature" in updates and not (0.0 <= float(updates["temperature"]) <= 2.0):
         raise ValueError("temperature out of range")
     if "top_k" in updates and not (1 <= int(updates["top_k"]) <= 20):
