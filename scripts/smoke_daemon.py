@@ -126,7 +126,13 @@ def main():
         assert len(msgs["items"]) == 2 and msgs["items"][0]["role"] == "user", msgs
         rpc(proc, "session.rename", {"id": sess["id"], "title": "Smoke chat"})
         print("ok sessions + messages")
-
+        rpc(proc, "project.create", {"name": "tmp-del"})
+        rpc(proc, "memory.save", {"content": "tmp fact", "project": "tmp-del"})
+        rpc(proc, "session.create", {"project": "tmp-del"})
+        d = rpc(proc, "project.delete", {"name": "tmp-del"})
+        assert d["memories"] == 1 and d["sessions"] == 1, d
+        assert rpc(proc, "memory.list", {"project": "tmp-del"})["items"] == []
+        print("ok project delete cascade")
         rpc(proc, "memory.save", {"content": "sk-" + "A" * 30}, expect_error=1001)
         rpc(proc, "no.such.method", {}, expect_error=-32601)
         cfg = rpc(proc, "config.get")

@@ -591,3 +591,28 @@ def append_message_at(
         raise StoreError("session not found") from e
     finally:
         conn.close()
+
+
+def delete_project(s: Store, name: str) -> dict:
+    """Cascade-delete a project's brain: facts, vectors, sessions, messages."""
+    with s.conn:
+        known = {r[0] for r in s.conn.execute("SELECT name FROM projects")}
+        known |= {r[0] for r in s.conn.execute("SELECT DISTINCT project FROM memory")}
+        if name not in known:
+            raise StoreError("unknown project")
+        if len(known) <= 1:
+            raise StoreError("keep at least one project")
+        n_mem = s.conn.execute(
+            "SELECT COUNT(*) FROM memory WHERE project=?", (name,)
+        ).fetchone()[0]
+        n_sess = s.conn.execute(
+            "SELECT COUNT(*) FROM sessions WHERE project=?", (name,)
+        ).fetchone()[0]
+        s.conn.execute(
+            "DELETE FROM memory_vec WHERE id IN (SELECT id FROM memory WHERE project=?)",
+            (name,),
+        )
+        s.conn.execute("DELETE FROM memory WHERE project=?", (name,))
+        s.conn.execute("DELETE FROM sessions WHERE project=?", (name,))
+        s.conn.execute("DELETE FROM projects WHERE name=?", (name,))
+    return {"memories": n_mem, "sessions": n_sess}

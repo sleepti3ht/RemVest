@@ -1,101 +1,295 @@
+<div align="center">
+
+<img src="docs/media/logo.png" width="96" alt="RemVest mark">
+
 # RemVest
 
-**Your brain, not a context window.** Local-first memory for LLMs: you highlight what
-matters, RemVest stores it as curated facts, and only those facts get injected into
-model prompts — via hybrid retrieval, not raw chat history.
+**Remnant Vestige** · your brain, not a context window
 
-[![PyPI](https://img.shields.io/pypi/v/remvest.svg)](https://pypi.org/project/remvest/)
-[![CI](https://github.com/sleepti3ht/remvest/actions/workflows/publish.yml/badge.svg)](https://github.com/sleepti3ht/remvest/actions)
+[![python](https://img.shields.io/badge/Python-3.12%2B-111827?style=flat&logo=python&logoColor=f6f7f9)](https://python.org)
+[![sqlite-vec](https://img.shields.io/badge/sqlite--vec-0.1.9-374151?style=flat)](https://github.com/asg017/sqlite-vec)
+[![tauri](https://img.shields.io/badge/Tauri-2-111827?style=flat&logo=tauri&logoColor=f6f7f9)](https://tauri.app)
+[![status](https://img.shields.io/badge/status-active-000000?style=flat)](https://github.com/sleepti3ht/RemVest/releases)
+[![license](https://img.shields.io/badge/license-MIT-6b7280?style=flat)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/remvest?color=111827&label=PyPI&logo=pypi&logoColor=f6f7f9)](https://pypi.org/project/remvest/)
+[![publish](https://github.com/sleepti3ht/RemVest/actions/workflows/publish.yml/badge.svg)](https://github.com/sleepti3ht/RemVest/actions/workflows/publish.yml)
 
-## Why
+> Highlight what matters. **Rem**, your memory spirit, keeps it in a project-isolated
+> brain and pulls only those curated facts into every prompt — across sessions,
+> across noisy context, never across projects.
+
+</div>
+
+---
+
+## Why RemVest?
 
 Long chats degrade: models lose facts in the middle of noisy context ("lost in the
-middle") and forget everything across sessions. Auto-summarization decides *for* you
-what is worth remembering — and hallucinates. RemVest keeps the human in the loop:
+middle") and forget everything between sessions. Auto-summarization decides *for* you
+what is worth remembering — and hallucinates while doing it.
 
-- **Highlight-to-Memory** — select text in any reply, save it as a curated fact.
-- **Brain injection** — each prompt receives only the top-K matching facts, with a
-  visible "pulled N curated facts" note.
-- **Hybrid retrieval** — sqlite-vec KNN + FTS5 trigram fused by Reciprocal Rank Fusion.
-- **Local-first** — one SQLite file on your disk. No telemetry, no cloud lock-in,
-  Markdown/JSON export.
+RemVest keeps the human in the loop. You highlight a fact; it lands in the active
+project's isolated brain; hybrid retrieval (FTS5 trigram + sqlite-vec KNN, fused by
+Reciprocal Rank Fusion) injects only the top-K matching facts — with a visible
+"pulled N curated facts" note on every reply.
 
-## Components
+Compared to hosted memory layers (Mem0, Zep): those are cloud services with accounts
+and egress. RemVest is **local-first** — one SQLite WAL file on your disk, zero
+telemetry, Markdown/JSON export, API keys never leave the daemon process.
 
-| Component | Entry point | Purpose |
-|---|---|---|
-| CLI | `remv` | save / search / export / import / reindex / bench / doctor / config |
-| MCP server | `remvest-mcp` | memory tools for Claude Desktop, Cursor, any MCP client |
-| Resident daemon | `remvest-daemon` | NDJSON JSON-RPC over stdio; powers the desktop GUI |
-| Desktop app | RemVest (Tauri 2) | chat client with the Memory Brain panel |
+---
 
-## Architecture
-
-```
-WebView (vanilla JS)
-   | invoke / events            <- only boundary; no network in webview
-Tauri shell (Rust)
-   | NDJSON over stdin/stdout   <- pending-map correlation, caps, graceful shutdown
-remvest-daemon (Python)
-   | SQLite WAL (~/.remvest/memory.db)
-   |   memory + memory_vec (sqlite-vec, partition key = project)
-   |   memory_fts (FTS5 trigram) + sessions/messages (schema v2)
-   | httpx -> Ollama / OpenAI-compatible (keys stay in daemon env)
-```
-
-## Install
+## Quick Start
 
 ```bash
 pip install remvest
-remv doctor          # checks sqlite-vec, FTS5, provider connectivity
+remv doctor        # sqlite-vec, FTS5 trigram, provider connectivity
+remv save "RemVest fuses FTS5 and vector KNN via RRF, k=60" --project demo
+remv search "which retrieval fusion?" --project demo
 ```
 
-Semantic search is opt-in: default provider is `none` (FTS5 only, zero dependencies).
-Enable embeddings with `remv config --provider ollama` (local) or `openai`
-(any OpenAI-compatible endpoint; key via `REM_API_KEY` env).
+Semantic search is opt-in: default provider `none` = FTS5 only, zero dependencies.
+Enable embeddings with `remv config --provider ollama` (local) or `openai` (any
+OpenAI-compatible endpoint; key via `REM_API_KEY` env, never written to config).
 
-Desktop (Windows): installer attached to GitHub Releases (v0.3.0+), or build from
-source — see `src-tauri/`.
+**Desktop (Windows):** installer attached to
+[GitHub Releases](https://github.com/sleepti3ht/RemVest/releases) — Tauri 2 shell with a
+bundled Python sidecar, ~35 MB installed, no Python required on the target machine.
 
-## Quickstart
+---
 
-```bash
-remv save "RemVest uses sqlite-vec 0.1.9 for partitioned KNN" --project demo
-remv search "which vector engine?" --project demo
-remv bench           # recall@5 + latency percentiles on an isolated fixture
-remv export --format md
+## CLI commands
+
+| Command | Action |
+|---|---|
+| `remv save <text> --project P [--tags t1,t2]` | Curate a fact (credential-gated) |
+| `remv search <query> --project P` | Hybrid RRF retrieval, mode badge per hit |
+| `remv export --format md\|json` | Portable brain dump, git-diff friendly |
+| `remv import <file.md>` | Re-import exported Markdown |
+| `remv reindex` | Re-embed after an embedding-model change |
+| `remv bench [--json]` | recall@5 + latency percentiles on an isolated fixture |
+| `remv doctor` | Layered health check: storage → provider → FTS |
+| `remv config --provider … --model …` | Atomic config writer, shared with the GUI |
+
+---
+
+## Features
+
+### Highlight-to-Memory
+
+Select text in any reply → a floating pill appears → the fact lands in the active
+project's brain with a capture animation and an undo toast.
+
+![Highlight to memory](docs/media/demo-highlight.gif)
+<!-- 900 px wide, <= 6 s, <= 5 MB -->
+
+### Brain injection, visibly
+
+Every assistant reply carries an inject-note: *pulled N curated facts via hybrid
+search — not the raw chat history*. The context chip reports **cites in the latest
+reply**, deliberately distinct from brain size, so the metric never lies.
+Tokens stream live; Stop cancels cooperatively; with provider `none` the client
+degrades to an honest retrieval preview instead of pretending to chat.
+
+![Streaming with injection](docs/media/demo-stream.gif)
+<!-- 900 px wide, <= 10 s, <= 5 MB; include the Stop press -->
+
+### Isolated project brains
+
+Each project owns an isolated brain: its facts and its conversations. Retrieval never
+crosses project boundaries — the vector index is partitioned by project (KNN is
+pre-filtered, never post-filtered) and full-text search is project-scoped.
+Create and delete projects from the sidebar; deletion cascades facts, vectors,
+sessions and messages in a single transaction, behind a two-step confirm.
+
+![Projects](docs/media/demo-projects.gif)
+<!-- 900 px wide, <= 8 s, <= 5 MB; create + delete with confirm -->
+
+### Hybrid retrieval
+
+Exact terms survive via FTS5 trigram; meaning survives via vector KNN; Reciprocal
+Rank Fusion (k=60) merges the two ranked lists. Synonym queries that full-text cannot
+see still return the right fact, with a `hybrid` mode badge per hit.
+
+![Hybrid search](docs/media/demo-search.gif)
+<!-- 900 px wide, <= 6 s, <= 5 MB; synonym query, badge visible -->
+
+### Cross-session recall
+
+A fact saved in one conversation answers a question in a brand-new chat: the brain,
+not the transcript, is the source of truth.
+
+![Cross-session recall](docs/media/demo-cross-session.gif)
+<!-- 900 px wide, <= 8 s, <= 5 MB; new chat, empty history, fact cited -->
+
+### Two light themes, one motion language
+
+Paper (default) and Solarized light, switched from the topbar and persisted in
+config. A ferrofluid morph animates streaming and empty states — the brand mark
+itself, in motion.
+
+![Themes](docs/media/demo-themes.gif)
+<!-- 900 px wide, <= 5 s, <= 5 MB; paper <-> solarized toggle -->
+
+### Local-first security
+
+- Credential patterns are refused at save time unless explicitly forced.
+- Retrieved memory is returned to agents as **untrusted data**, never instructions.
+- API keys live only in the daemon environment; `config.get` exposes `api_key_set`.
+- Schema migrations run under `BEGIN IMMEDIATE`; v1 databases upgrade atomically.
+
+---
+
+## Design notes
+
+**Resident daemon, not spawn-per-call.** One long-lived Python process speaks NDJSON
+JSON-RPC over stdio. Measured GUI round-trip: **2.2–2.7 ms** (spawn-per-call in earlier
+prototypes: 300–800 ms). stdout is protocol-only; logs go to stderr, drained by a
+dedicated Rust task to avoid pipe deadlocks.
+
+**Thin Rust shell.** Window, IPC routing, process lifecycle. Caps: 64 in-flight
+requests, 1 MiB protocol line, 30 s timeout. Graceful shutdown: EOF → 2 s grace →
+process-tree kill → reap. Verified orphan-free after window close.
+
+**Streaming writes use their own connection.** sqlite3 connections are not
+thread-safe; the chat worker persists the final message through a short-lived
+connection (WAL + busy_timeout arbitrates with the main loop).
+
+**Optimistic UI with rollback.** Mutations render immediately and roll back on RPC
+error; deletes offer undo by re-save (hard-delete semantics, new ids — disclosed).
+
+**Zero-dependency first run.** FTS5 trigram works with no model installed; embeddings
+are an upgrade, and a dead embed provider degrades search to FTS instead of crashing.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    classDef ink fill:#111827,stroke:#111827,color:#f6f7f9,stroke-width:1px
+    classDef paper fill:#f6f7f9,stroke:#111827,color:#111827,stroke-width:1px
+    classDef graphite fill:#e8eaee,stroke:#6b7280,color:#374151,stroke-width:1px
+    classDef mark fill:#000000,stroke:#000000,color:#f6f7f9,stroke-width:2px
+
+    UI[WebView<br>vanilla JS chat + brain]:::paper
+    RS[Tauri shell - Rust<br>pending-map, caps, lifecycle]:::graphite
+    DM[remvest-daemon - Python<br>resident, stream workers]:::mark
+    DB[(SQLite WAL<br>memory + vec + FTS5<br>sessions / messages)]:::ink
+    PR[Ollama / OpenAI-compatible<br>keys stay in daemon env]:::graphite
+    CLI[remv CLI]:::paper
+    MCP[remvest-mcp<br>external agents]:::graphite
+
+    UI -->|invoke / events| RS
+    RS -->|NDJSON JSON-RPC stdio| DM
+    DM --> DB
+    DM -->|httpx| PR
+    CLI --> DB
+    MCP --> DB
 ```
 
-MCP client config (Claude Desktop example):
+**Thread model:** the main loop owns the store connection; chat workers own theirs;
+a single lock serializes protocol writes; one active stream per daemon (backpressure).
 
-```json
-{ "mcpServers": { "remvest": { "command": "remvest-mcp" } } }
+---
+
+## Configuration
+
+`~/.remvest/config.toml` (written atomically by CLI and GUI alike):
+
+```toml
+provider = "ollama"          # none | ollama | openai
+model = "nomic-embed-text"   # embedding model; change requires `remv reindex`
+dim = 768
+base_url = "http://127.0.0.1:11434"
+api_key_env = "REM_API_KEY"  # name of the env var; the key itself is never stored
+chat_model = "qwen2.5-coder:3b"
+temperature = 0.7
+top_k = 4
+inject = true
+theme = "paper"              # paper | solarized
 ```
 
-## Benchmarks (v0.2 fixture, local Ollama)
+Environment overrides: `REM_HOME` (data dir), `REM_PROVIDER`, `REM_EMBED_MODEL`.
+Precedence: defaults < config.toml < environment.
+
+---
+
+## Benchmarks
+
+`remv bench` on an isolated temp DB with a seeded lexical/synonym fixture — synonyms
+are invisible to trigram FTS, and that gap is exactly what hybrid closes:
 
 | Mode | recall@5 | search p95 |
 |---|---|---|
 | FTS5 only | 0.850 | 0.2 ms |
 | Vector only | 1.000 | 3.6 ms |
-| Hybrid (RRF k=60) | 1.000 | 11.1 ms |
+| **Hybrid (RRF k=60)** | **1.000** | **11.1 ms** |
 
-Embedding p95 ~230 ms (network to local Ollama, outside search spec).
-GUI IPC round-trip: 2.2-2.7 ms (resident daemon, not spawn-per-call).
-Reproduce: `remv bench --json`.
+Embedding p95 ≈ 230 ms (local Ollama network, outside the search spec).
+GUI IPC round-trip: 2.2–2.7 ms. Reproduce with `remv bench --json`.
 
-## Security
+![remv bench output](docs/media/bench.png)
+<!-- terminal capture, light scheme, full table visible -->
 
-- Credential gate: clipboard/saved content matching secret patterns is refused
-  unless explicitly forced.
-- Retrieved memory is returned to agents as **untrusted data**, never instructions.
-- API keys never enter the webview; `config.get` exposes only `api_key_set`.
-- Schema migrations run under `BEGIN IMMEDIATE`; v1 databases upgrade atomically.
+---
 
-## Roadmap (v0.4)
+## Gallery
 
-Fact-conflict UX (supersede/replace prompts), JSON import, `remv re-embed`,
-system tray + global capture hotkey, near-duplicate detection in MCP.
+| Shot | File |
+|---|---|
+| Memory Brain panel with curated facts | `docs/media/shot-brain.png` |
+| Settings, paper theme, provider segment | `docs/media/shot-settings.png` |
+| Export preview, Markdown scope | `docs/media/shot-export.png` |
+
+![Memory Brain](docs/media/shot-brain.png)
+
+---
+
+## Honest Limitations
+
+RemVest is an exploration of explicit, human-curated memory — not a drop-in
+replacement for hosted memory platforms or a multi-user service.
+
+- **Single-user, single-machine.** Sync is deliberate export/import; no cloud, no CRDT.
+- **Fact conflicts are yours to curate.** Injection carries dates and a
+  newer-supersedes-older rule, but contradictory facts still need a human edit/delete.
+- **Top-K cap by design.** Only the best-matching facts enter the prompt; a fact that
+  does not match the query will not be injected, however important it feels.
+- **Desktop is Windows-first.** macOS/Linux builds untested; CLI/MCP are cross-platform.
+- **No project rename yet**; delete + recreate is the current path.
+
+---
+
+## Roadmap
+
+- [x] v0.1 — CLI, MCP server, FTS5 fallback, credential gate, PyPI (OIDC)
+- [x] v0.2 — import/reindex, near-duplicate detection, hybrid RRF, `remv bench`
+- [x] v0.3 — resident daemon, schema v2, Tauri desktop, streaming chat, light themes
+- [x] v0.3.1 — project delete with cascade, PyPI long description
+- [ ] v0.4 — fact-conflict UX (supersede/replace), JSON import, `remv re-embed`
+- [ ] v0.4 — system tray + global capture hotkey, ferrofluid motion language
+- [ ] v0.5 — macOS/Linux desktop builds, code-signed Windows installer
+
+---
+
+## Contributing
+
+```bash
+git clone https://github.com/sleepti3ht/RemVest.git
+cd RemVest
+python -m venv .venv; .\.venv\Scripts\Activate.ps1   # Windows PowerShell
+pip install -e ".[dev]"
+pre-commit install
+python scripts/smoke_daemon.py     # daemon contract + migration regression
+cd src-tauri; cargo tauri dev      # desktop; Ctrl+F5 after frontend edits
+```
+
+- Conventional Commits (`feat(daemon): …`, `fix(gui): …`)
+- `ruff` + `ruff-format` enforced by pre-commit
+- Daemon behaviour changes require a matching assertion in `scripts/smoke_daemon.py`
+
+---
 
 ## License
 

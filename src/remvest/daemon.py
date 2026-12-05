@@ -409,6 +409,15 @@ def _stream_worker(
             _STREAMS.pop(stream_id, None)
 
 
+def _project_delete(d: Daemon, p: dict) -> dict:
+    name = _param(p, "name", str)
+    try:
+        stats = db.delete_project(d.store, name)
+    except db.StoreError as e:
+        raise RpcError(APP_ERROR, str(e)) from e
+    return {"ok": True, **stats}
+
+
 METHODS = {
     "ping": _ping,
     "memory.save": _mem_save,
@@ -429,6 +438,7 @@ METHODS = {
     "config.set": _config_set,
     "chat.send": _chat_send,
     "chat.cancel": _chat_cancel,
+    "project.delete": _project_delete,
 }
 
 
