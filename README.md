@@ -14,9 +14,13 @@
 [![PyPI](https://img.shields.io/pypi/v/remvest?color=111827&label=PyPI&logo=pypi&logoColor=f6f7f9)](https://pypi.org/project/remvest/)
 [![publish](https://github.com/sleepti3ht/RemVest/actions/workflows/publish.yml/badge.svg)](https://github.com/sleepti3ht/RemVest/actions/workflows/publish.yml)
 
-> Highlight what matters. **Rem**, your memory spirit, keeps it in a project-isolated
-> brain and pulls only those curated facts into every prompt — across sessions,
-> across noisy context, never across projects.
+> Highlight what matters. **Rem** keeps it in a project-isolated brain and pulls only
+> those curated facts into every prompt — across sessions, across noisy context, never
+> across projects.
+
+![RemVest: highlight a fact in one chat, Rem cites it in the next](docs/media/hero.gif)
+
+*RemVest — Remnant Vestige. Rem keeps what survived; everything else may fade.*
 
 </div>
 
@@ -76,63 +80,37 @@ bundled Python sidecar, ~35 MB installed, no Python required on the target machi
 ## Features
 
 ### Highlight-to-Memory
-
 Select text in any reply → a floating pill appears → the fact lands in the active
 project's brain with a capture animation and an undo toast.
 
-![Highlight to memory](docs/media/demo-highlight.gif)
-<!-- 900 px wide, <= 6 s, <= 5 MB -->
-
 ### Brain injection, visibly
-
 Every assistant reply carries an inject-note: *pulled N curated facts via hybrid
 search — not the raw chat history*. The context chip reports **cites in the latest
 reply**, deliberately distinct from brain size, so the metric never lies.
 Tokens stream live; Stop cancels cooperatively; with provider `none` the client
 degrades to an honest retrieval preview instead of pretending to chat.
 
-![Streaming with injection](docs/media/demo-stream.gif)
-<!-- 900 px wide, <= 10 s, <= 5 MB; include the Stop press -->
-
 ### Isolated project brains
-
 Each project owns an isolated brain: its facts and its conversations. Retrieval never
 crosses project boundaries — the vector index is partitioned by project (KNN is
 pre-filtered, never post-filtered) and full-text search is project-scoped.
 Create and delete projects from the sidebar; deletion cascades facts, vectors,
 sessions and messages in a single transaction, behind a two-step confirm.
 
-![Projects](docs/media/demo-projects.gif)
-<!-- 900 px wide, <= 8 s, <= 5 MB; create + delete with confirm -->
-
 ### Hybrid retrieval
-
 Exact terms survive via FTS5 trigram; meaning survives via vector KNN; Reciprocal
 Rank Fusion (k=60) merges the two ranked lists. Synonym queries that full-text cannot
 see still return the right fact, with a `hybrid` mode badge per hit.
 
-![Hybrid search](docs/media/demo-search.gif)
-<!-- 900 px wide, <= 6 s, <= 5 MB; synonym query, badge visible -->
-
 ### Cross-session recall
-
 A fact saved in one conversation answers a question in a brand-new chat: the brain,
 not the transcript, is the source of truth.
 
-![Cross-session recall](docs/media/demo-cross-session.gif)
-<!-- 900 px wide, <= 8 s, <= 5 MB; new chat, empty history, fact cited -->
-
 ### Two light themes, one motion language
-
 Paper (default) and Solarized light, switched from the topbar and persisted in
-config. A ferrofluid morph animates streaming and empty states — the brand mark
-itself, in motion.
-
-![Themes](docs/media/demo-themes.gif)
-<!-- 900 px wide, <= 5 s, <= 5 MB; paper <-> solarized toggle -->
+config. A subtle morph animates streaming and empty states.
 
 ### Local-first security
-
 - Credential patterns are refused at save time unless explicitly forced.
 - Retrieved memory is returned to agents as **untrusted data**, never instructions.
 - API keys live only in the daemon environment; `config.get` exposes `api_key_set`.
@@ -229,21 +207,6 @@ are invisible to trigram FTS, and that gap is exactly what hybrid closes:
 Embedding p95 ≈ 230 ms (local Ollama network, outside the search spec).
 GUI IPC round-trip: 2.2–2.7 ms. Reproduce with `remv bench --json`.
 
-![remv bench output](docs/media/bench.png)
-<!-- terminal capture, light scheme, full table visible -->
-
----
-
-## Gallery
-
-| Shot | File |
-|---|---|
-| Memory Brain panel with curated facts | `docs/media/shot-brain.png` |
-| Settings, paper theme, provider segment | `docs/media/shot-settings.png` |
-| Export preview, Markdown scope | `docs/media/shot-export.png` |
-
-![Memory Brain](docs/media/shot-brain.png)
-
 ---
 
 ## Honest Limitations
@@ -268,7 +231,7 @@ replacement for hosted memory platforms or a multi-user service.
 - [x] v0.3 — resident daemon, schema v2, Tauri desktop, streaming chat, light themes
 - [x] v0.3.1 — project delete with cascade, PyPI long description
 - [ ] v0.4 — fact-conflict UX (supersede/replace), JSON import, `remv re-embed`
-- [ ] v0.4 — system tray + global capture hotkey, ferrofluid motion language
+- [ ] v0.4 — system tray + global capture hotkey
 - [ ] v0.5 — macOS/Linux desktop builds, code-signed Windows installer
 
 ---
