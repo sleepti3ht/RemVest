@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/media/logo.png" width="96" alt="RemVest mark">
+<img src="docs/media/logo.png" width="96" alt="RemVest — highlight-to-memory">
 
 # RemVest
 

@@ -608,11 +608,17 @@ def delete_project(s: Store, name: str) -> dict:
         n_sess = s.conn.execute(
             "SELECT COUNT(*) FROM sessions WHERE project=?", (name,)
         ).fetchone()[0]
-        s.conn.execute(
-            "DELETE FROM memory_vec WHERE id IN (SELECT id FROM memory WHERE project=?)",
-            (name,),
-        )
+        vec_ids = s.conn.execute(
+            "SELECT id FROM memory WHERE project=?", (name,)
+        ).fetchall()
+        for (mid,) in vec_ids:
+            s.conn.execute("DELETE FROM memory_vec WHERE rowid=?", (mid,))
         s.conn.execute("DELETE FROM memory WHERE project=?", (name,))
+        sess_ids = s.conn.execute(
+            "SELECT id FROM sessions WHERE project=?", (name,)
+        ).fetchall()
+        for (sid,) in sess_ids:
+            s.conn.execute("DELETE FROM messages WHERE session_id=?", (sid,))
         s.conn.execute("DELETE FROM sessions WHERE project=?", (name,))
         s.conn.execute("DELETE FROM projects WHERE name=?", (name,))
     return {"memories": n_mem, "sessions": n_sess}
