@@ -20,7 +20,7 @@
 
 ![RemVest: highlight a fact in one chat, Rem cites it in the next](docs/media/hero.gif)
 
-*RemVest — Remnant Vestige. Rem keeps what survived; everything else may fade.*
+*Rem keeps what survived; everything else may fade.*
 
 </div>
 
