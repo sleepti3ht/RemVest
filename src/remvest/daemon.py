@@ -166,7 +166,9 @@ def _mem_update(d: Daemon, p: dict) -> dict:
     mid = _param(p, "id", int)
     content = _param(p, "content", str, False)
     project = _param(p, "project", str, False)
-    reembed = content is not None or project is not None
+    reembed = (
+        content is not None
+    )  # project move repartitions vec blob in db, no network
     vec = None
     if reembed:
         row = db.get_memory(d.store, mid)
