@@ -99,7 +99,21 @@ def main():
         )
         assert not dup["created"], dup
         print("ok save + hash dedup")
-
+        b1 = rpc(
+            proc, "memory.save", {"content": "bulk vec probe one", "project": "smoke"}
+        )["id"]
+        b2 = rpc(
+            proc, "memory.save", {"content": "bulk vec probe two", "project": "smoke"}
+        )["id"]
+        b3 = rpc(
+            proc, "memory.save", {"content": "bulk vec probe three", "project": "smoke"}
+        )["id"]
+        rpc(proc, "memory.delete", {"ids": [b1, b2, b3]})
+        left = {
+            it["id"] for it in rpc(proc, "memory.list", {"project": "smoke"})["items"]
+        }
+        assert not left & {b1, b2, b3}, left
+        print("ok bulk delete with vec rows")
         rpc(proc, "memory.pin", {"id": mid, "pinned": True})
         rpc(proc, "memory.update", {"id": mid, "tags": "smoke,daemon"})
         item = rpc(proc, "memory.list", {"project": "smoke"})["items"][0]

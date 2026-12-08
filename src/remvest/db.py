@@ -357,6 +357,16 @@ def update_memory(
                             "INSERT INTO memory_vec(rowid,embedding,project) VALUES(?,?,?)",
                             (mid, serialize_float32(vec), p),
                         )
+            if p != row["project"] and s.vec_ok and not reembed:
+                blob = s.conn.execute(
+                    "SELECT embedding FROM memory_vec WHERE rowid=?", (mid,)
+                ).fetchone()
+                s.conn.execute("DELETE FROM memory_vec WHERE rowid=?", (mid,))
+                if blob is not None:
+                    s.conn.execute(
+                        "INSERT INTO memory_vec(rowid,embedding,project) VALUES(?,?,?)",
+                        (mid, blob[0], p),
+                    )
             s.conn.execute(
                 "UPDATE memory SET content=?, content_hash=?, project=?, tags=?, pinned=?, embedded=? WHERE id=?",
                 (
@@ -385,7 +395,8 @@ def delete_memories(s: Store, ids: list[int]) -> int:
         ).fetchone()[0]
         s.conn.execute(f"DELETE FROM memory WHERE id IN ({ph})", ids)
         if s.vec_ok:
-            s.conn.execute(f"DELETE FROM memory_vec WHERE rowid IN ({ph})", ids)
+            for i in ids:
+                s.conn.execute("DELETE FROM memory_vec WHERE rowid=?", (i,))
     return n
 
 
