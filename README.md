@@ -40,6 +40,10 @@ Reciprocal Rank Fusion) injects only the top-K matching facts — with a visible
 Compared to hosted memory layers (Mem0, Zep): those are cloud services with accounts
 and egress. RemVest is **local-first** — one SQLite WAL file on your disk, zero
 telemetry, Markdown/JSON export, API keys never leave the daemon process.
+The agent-memory category is crowded (Mem0, Zep, Letta; local-first: Basic Memory,
+vstash). RemVest's bet is **human curation over auto-extraction**: the user decides
+what deserves memory, so the model never hallucinates into the store. Chats become
+disposable windows; the brain is what persists.
 
 ---
 

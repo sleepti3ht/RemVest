@@ -108,6 +108,18 @@ def _load_vec(conn) -> bool:
 
 
 @contextmanager
+def write_tx(s: Store):
+    """WAL-safe write transaction: take the write lock before any read snapshot."""
+    s.conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield s.conn
+        s.conn.commit()
+    except BaseException:
+        s.conn.rollback()
+        raise
+
+
+@contextmanager
 def open_store(path: Path, model: str, dim: int) -> Iterator[Store]:
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), isolation_level=None, timeout=5.0)
@@ -581,6 +593,7 @@ def append_message_at(
     conn = sqlite3.connect(str(db_path), timeout=5.0)
     try:
         conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("BEGIN IMMEDIATE")
         cur = conn.execute(
             "INSERT INTO messages(session_id,role,content,injected) VALUES(?,?,?,?)",
             (sid, role, content, injected),
@@ -595,7 +608,7 @@ def append_message_at(
 
 def delete_project(s: Store, name: str) -> dict:
     """Cascade-delete a project's brain: facts, vectors, sessions, messages."""
-    with s.conn:
+    with write_tx(s):
         known = {r[0] for r in s.conn.execute("SELECT name FROM projects")}
         known |= {r[0] for r in s.conn.execute("SELECT DISTINCT project FROM memory")}
         if name not in known:
