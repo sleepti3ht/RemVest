@@ -1,6 +1,6 @@
 [project]
 name = "remvest"
-version = "0.3.1"
+version = "0.3.2"
 description = "Local-first curated memory for LLMs: highlight-to-memory, hybrid RRF retrieval, MCP server and a desktop chat client."
 readme = "README.md"
 requires-python = ">=3.12"

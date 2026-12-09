@@ -14,6 +14,7 @@ repos:
       - id: check-yaml
       - id: check-added-large-files
         args: ['--maxkb=500']
+        exclude: ^docs/media/
       - id: check-json
       - id: check-toml
       - id: check-merge-conflict
