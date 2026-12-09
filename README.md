@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/media/logo.png" width="96" alt="Rem, memory spirit">
+<img src="https://raw.githubusercontent.com/sleepti3ht/RemVest/main/docs/media/logo.png" width="96" alt="Rem, memory spirit">
 
 # RemVest
 
@@ -18,7 +18,7 @@
 > those curated facts into every prompt — across sessions, across noisy context, never
 > across projects.
 
-![RemVest: highlight a fact in one chat, Rem cites it in the next](docs/media/hero.gif)
+![RemVest: highlight a fact in one chat, Rem cites it in the next](https://raw.githubusercontent.com/sleepti3ht/RemVest/main/docs/media/hero.gif)
 
 *Rem keeps what survived; everything else may fade.*
 
@@ -89,7 +89,7 @@ bundled Python sidecar, ~35 MB installed, no Python required on the target machi
 Select text in any reply → a floating pill appears → the fact lands in the active
 project's brain with a capture animation and an undo toast.
 
-![Highlight to memory](docs/media/shot-highlight.png)
+![Highlight to memory](https://raw.githubusercontent.com/sleepti3ht/RemVest/main/docs/media/shot-highlight.png)
 
 ### Brain injection, visibly
 
@@ -99,7 +99,7 @@ reply**, deliberately distinct from brain size, so the metric never lies.
 Tokens stream live; Stop cancels cooperatively; with provider `none` the client
 degrades to an honest retrieval preview instead of pretending to chat.
 
-![Injection note and cites chip](docs/media/shot-inject.png)
+![Injection note and cites chip](https://raw.githubusercontent.com/sleepti3ht/RemVest/main/docs/media/shot-inject.png)
 
 ### Isolated project brains
 
@@ -109,7 +109,7 @@ pre-filtered, never post-filtered) and full-text search is project-scoped.
 Create and delete projects from the sidebar; deletion cascades facts, vectors,
 sessions and messages in a single transaction, behind a two-step confirm.
 
-![Project delete confirm](docs/media/shot-projects.png)
+![Project delete confirm](https://raw.githubusercontent.com/sleepti3ht/RemVest/main/docs/media/shot-projects.png)
 
 ### Hybrid retrieval
 
@@ -117,14 +117,14 @@ Exact terms survive via FTS5 trigram; meaning survives via vector KNN; Reciproca
 Rank Fusion (k=60) merges the two ranked lists. Synonym queries that full-text cannot
 see still return the right fact, with a `hybrid` mode badge per hit.
 
-![Hybrid search badges](docs/media/shot-search.png)
+![Hybrid search badges](https://raw.githubusercontent.com/sleepti3ht/RemVest/main/docs/media/shot-search.png)
 
 ### Cross-session recall
 
 A fact saved in one conversation answers a question in a brand-new chat: the brain,
 not the transcript, is the source of truth.
 
-![Cross-session recall](docs/media/shot-cross-session.png)
+![Cross-session recall](https://raw.githubusercontent.com/sleepti3ht/RemVest/main/docs/media/shot-cross-session.png)
 
 ### Two light themes, one motion language
 
@@ -240,7 +240,7 @@ are invisible to trigram FTS, and that gap is exactly what hybrid closes:
 Embedding p95 ≈ 230 ms (local Ollama network, outside the search spec).
 GUI IPC round-trip: 2.2–2.7 ms. Reproduce with `remv bench --json`.
 
-![remv bench output](docs/media/bench.png)
+![remv bench output](https://raw.githubusercontent.com/sleepti3ht/RemVest/main/docs/media/bench.png)
 
 ---
 
@@ -252,7 +252,7 @@ GUI IPC round-trip: 2.2–2.7 ms. Reproduce with `remv bench --json`.
 | Settings, provider segment | `docs/media/shot-settings.png` |
 | Export preview, Markdown scope | `docs/media/shot-export.png` |
 
-![Solarized theme](docs/media/shot-solarized.png)
+![Solarized theme](https://raw.githubusercontent.com/sleepti3ht/RemVest/main/docs/media/shot-solarized.png)
 
 ---
 
