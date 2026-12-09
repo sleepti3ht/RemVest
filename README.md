@@ -18,11 +18,11 @@
 > those curated facts into every prompt — across sessions, across noisy context, never
 > across projects.
 
+</div>
+
 ![RemVest: highlight a fact in one chat, Rem cites it in the next](https://raw.githubusercontent.com/sleepti3ht/RemVest/main/docs/media/hero.gif)
 
-*Rem keeps what survived; everything else may fade.*
-
-</div>
+<p align="center"><i>Rem keeps what survived; everything else may fade.</i></p>
 
 ---
 
@@ -246,13 +246,11 @@ GUI IPC round-trip: 2.2–2.7 ms. Reproduce with `remv bench --json`.
 
 ## Gallery
 
-| Shot | File |
+| Shot | Preview |
 |---|---|
-| Solarized light theme | `docs/media/shot-solarized.png` |
-| Settings, provider segment | `docs/media/shot-settings.png` |
-| Export preview, Markdown scope | `docs/media/shot-export.png` |
-
-![Solarized theme](https://raw.githubusercontent.com/sleepti3ht/RemVest/main/docs/media/shot-solarized.png)
+| **Solarized light theme** | ![Solarized](https://raw.githubusercontent.com/sleepti3ht/RemVest/main/docs/media/shot-solarized.png) |
+| **Settings, provider segment** | ![Settings](https://raw.githubusercontent.com/sleepti3ht/RemVest/main/docs/media/shot-settings.png) |
+| **Export preview, Markdown scope** | ![Export](https://raw.githubusercontent.com/sleepti3ht/RemVest/main/docs/media/shot-export.png) |
 
 ---
 
