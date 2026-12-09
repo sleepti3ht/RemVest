@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/media/logo.png" width="96" alt="RemVest — highlight-to-memory">
+<img src="docs/media/logo.png" width="96" alt="Rem, memory spirit">
 
 # RemVest
 
@@ -37,13 +37,14 @@ project's isolated brain; hybrid retrieval (FTS5 trigram + sqlite-vec KNN, fused
 Reciprocal Rank Fusion) injects only the top-K matching facts — with a visible
 "pulled N curated facts" note on every reply.
 
-Compared to hosted memory layers (Mem0, Zep): those are cloud services with accounts
-and egress. RemVest is **local-first** — one SQLite WAL file on your disk, zero
-telemetry, Markdown/JSON export, API keys never leave the daemon process.
 The agent-memory category is crowded (Mem0, Zep, Letta; local-first: Basic Memory,
 vstash). RemVest's bet is **human curation over auto-extraction**: the user decides
 what deserves memory, so the model never hallucinates into the store. Chats become
 disposable windows; the brain is what persists.
+
+Compared to hosted memory layers: those are cloud services with accounts and egress.
+RemVest is **local-first** — one SQLite WAL file on your disk, zero telemetry,
+Markdown/JSON export, API keys never leave the daemon process.
 
 ---
 
@@ -84,37 +85,55 @@ bundled Python sidecar, ~35 MB installed, no Python required on the target machi
 ## Features
 
 ### Highlight-to-Memory
+
 Select text in any reply → a floating pill appears → the fact lands in the active
 project's brain with a capture animation and an undo toast.
 
+![Highlight to memory](docs/media/shot-highlight.png)
+
 ### Brain injection, visibly
+
 Every assistant reply carries an inject-note: *pulled N curated facts via hybrid
 search — not the raw chat history*. The context chip reports **cites in the latest
 reply**, deliberately distinct from brain size, so the metric never lies.
 Tokens stream live; Stop cancels cooperatively; with provider `none` the client
 degrades to an honest retrieval preview instead of pretending to chat.
 
+![Injection note and cites chip](docs/media/shot-inject.png)
+
 ### Isolated project brains
+
 Each project owns an isolated brain: its facts and its conversations. Retrieval never
 crosses project boundaries — the vector index is partitioned by project (KNN is
 pre-filtered, never post-filtered) and full-text search is project-scoped.
 Create and delete projects from the sidebar; deletion cascades facts, vectors,
 sessions and messages in a single transaction, behind a two-step confirm.
 
+![Project delete confirm](docs/media/shot-projects.png)
+
 ### Hybrid retrieval
+
 Exact terms survive via FTS5 trigram; meaning survives via vector KNN; Reciprocal
 Rank Fusion (k=60) merges the two ranked lists. Synonym queries that full-text cannot
 see still return the right fact, with a `hybrid` mode badge per hit.
 
+![Hybrid search badges](docs/media/shot-search.png)
+
 ### Cross-session recall
+
 A fact saved in one conversation answers a question in a brand-new chat: the brain,
 not the transcript, is the source of truth.
 
+![Cross-session recall](docs/media/shot-cross-session.png)
+
 ### Two light themes, one motion language
+
 Paper (default) and Solarized light, switched from the topbar and persisted in
-config. A subtle morph animates streaming and empty states.
+config. A subtle ferrofluid morph animates streaming and empty states — the brand
+mark itself, in motion.
 
 ### Local-first security
+
 - Credential patterns are refused at save time unless explicitly forced.
 - Retrieved memory is returned to agents as **untrusted data**, never instructions.
 - API keys live only in the daemon environment; `config.get` exposes `api_key_set`.
@@ -132,6 +151,16 @@ dedicated Rust task to avoid pipe deadlocks.
 **Thin Rust shell.** Window, IPC routing, process lifecycle. Caps: 64 in-flight
 requests, 1 MiB protocol line, 30 s timeout. Graceful shutdown: EOF → 2 s grace →
 process-tree kill → reap. Verified orphan-free after window close.
+
+**Write-lock discipline.** Every mutating path opens `BEGIN IMMEDIATE` before any
+read snapshot, so concurrent CLI/MCP/daemon writers serialize instead of hitting
+`SQLITE_BUSY_SNAPSHOT` upgrades that busy handlers do not retry. Embedding network
+calls happen *outside* the write transaction: a slow or rate-limited provider never
+holds the write lock.
+
+**Partition integrity on move.** Moving a fact between projects repartitions its
+vector in the same transaction (blob copy, no re-embed); content edits re-embed
+before the transaction. `memory.project` and `memory_vec.project` cannot drift.
 
 **Streaming writes use their own connection.** sqlite3 connections are not
 thread-safe; the chat worker persists the final message through a short-lived
@@ -211,6 +240,20 @@ are invisible to trigram FTS, and that gap is exactly what hybrid closes:
 Embedding p95 ≈ 230 ms (local Ollama network, outside the search spec).
 GUI IPC round-trip: 2.2–2.7 ms. Reproduce with `remv bench --json`.
 
+![remv bench output](docs/media/bench.png)
+
+---
+
+## Gallery
+
+| Shot | File |
+|---|---|
+| Solarized light theme | `docs/media/shot-solarized.png` |
+| Settings, provider segment | `docs/media/shot-settings.png` |
+| Export preview, Markdown scope | `docs/media/shot-export.png` |
+
+![Solarized theme](docs/media/shot-solarized.png)
+
 ---
 
 ## Honest Limitations
@@ -223,6 +266,9 @@ replacement for hosted memory platforms or a multi-user service.
   newer-supersedes-older rule, but contradictory facts still need a human edit/delete.
 - **Top-K cap by design.** Only the best-matching facts enter the prompt; a fact that
   does not match the query will not be injected, however important it feels.
+- **Benchmark scope.** recall@5 is measured on an isolated seeded fixture that
+  isolates the retrieval layer; end-to-end eval (LongMemEval/LoCoMo) is roadmap, not
+  a SOTA claim.
 - **Desktop is Windows-first.** macOS/Linux builds untested; CLI/MCP are cross-platform.
 - **No project rename yet**; delete + recreate is the current path.
 
@@ -234,8 +280,9 @@ replacement for hosted memory platforms or a multi-user service.
 - [x] v0.2 — import/reindex, near-duplicate detection, hybrid RRF, `remv bench`
 - [x] v0.3 — resident daemon, schema v2, Tauri desktop, streaming chat, light themes
 - [x] v0.3.1 — project delete with cascade, PyPI long description
+- [ ] v0.3.2 — partition/transaction hardening, demo media, refreshed PyPI description
 - [ ] v0.4 — fact-conflict UX (supersede/replace), JSON import, `remv re-embed`
-- [ ] v0.4 — system tray + global capture hotkey
+- [ ] v0.4 — system tray + global capture hotkey, end-to-end memory eval
 - [ ] v0.5 — macOS/Linux desktop builds, code-signed Windows installer
 
 ---
@@ -255,6 +302,8 @@ cd src-tauri; cargo tauri dev      # desktop; Ctrl+F5 after frontend edits
 - Conventional Commits (`feat(daemon): …`, `fix(gui): …`)
 - `ruff` + `ruff-format` enforced by pre-commit
 - Daemon behaviour changes require a matching assertion in `scripts/smoke_daemon.py`
+- Dev resolves the daemon via `REMVEST_DAEMON` → bundled resources → PATH; releases
+  bundle a PyInstaller onedir sidecar, so rebuild `dist/` after daemon changes
 
 ---
 
