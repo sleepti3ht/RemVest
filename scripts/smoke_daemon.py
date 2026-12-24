@@ -11,6 +11,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 IDS = itertools.count(1)
@@ -147,6 +148,39 @@ def main():
         assert d["memories"] == 1 and d["sessions"] == 1, d
         assert rpc(proc, "memory.list", {"project": "tmp-del"})["items"] == []
         print("ok project delete cascade")
+        mcp_proc = subprocess.Popen(
+            [sys.executable, "-c", "from remvest.mcp_server import main; main()"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            env=env,
+        )
+        killer = threading.Timer(20.0, mcp_proc.kill)
+        killer.start()
+        for payload in (
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}',
+            '{"jsonrpc":"2.0","method":"notifications/initialized"}',
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}',
+            '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"save_memory","arguments":{"content":"smoke secret AKIAIOSFODNN7EXAMPLE","project":"smoke"}}}',
+        ):
+            mcp_proc.stdin.write(payload + "\n")
+        mcp_proc.stdin.flush()  # stdin stays open: EOF cancels in-flight tool tasks
+        names, refused = set(), False
+        for line in mcp_proc.stdout:
+            msg = json.loads(line)
+            if msg.get("id") == 2:
+                names = {t["name"] for t in msg["result"]["tools"]}
+            if msg.get("id") == 3:
+                refused = '"ok": false' in line or '"ok":false' in line
+            if names and refused:
+                break
+        killer.cancel()
+        mcp_proc.stdin.close()
+        mcp_proc.wait(timeout=10)
+        assert names == {"save_memory", "search_memory", "list_projects"}, names
+        assert refused, "MCP save must refuse credential-like content"
+        print("ok mcp surface + credential gate")
         rpc(proc, "memory.save", {"content": "sk-" + "A" * 30}, expect_error=1001)
         rpc(proc, "no.such.method", {}, expect_error=-32601)
         cfg = rpc(proc, "config.get")

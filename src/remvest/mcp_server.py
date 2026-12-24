@@ -6,7 +6,7 @@ import sys
 import anyio
 from mcp.server.mcpserver import MCPServer
 
-from . import config, db, embeddings
+from . import config, db, embeddings, security
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +14,11 @@ mcp = MCPServer("remvest")
 
 
 def _save(content: str, project: str, tags: str) -> dict:
+    if security.looks_like_secret(content):
+        return {
+            "ok": False,
+            "error": "credential-like content refused; MCP writes cannot force",
+        }
     s = config.load()
     try:
         vec = embeddings.embed(content, s)
