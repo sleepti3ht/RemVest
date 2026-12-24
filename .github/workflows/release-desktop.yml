@@ -16,7 +16,16 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v5
-
+      - name: Guard bundle version against tag
+        shell: bash
+        run: |
+          tag="${{ github.event.inputs.tag || github.ref_name }}"
+          tag="${tag#v}"
+          cargo_ver=$(grep -m1 '^version' src-tauri/Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
+          if [ "$cargo_ver" != "$tag" ]; then
+            echo "::error::Cargo $cargo_ver != tag $tag; bump src-tauri/Cargo.toml before tagging"
+            exit 1
+          fi
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
