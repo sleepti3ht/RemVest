@@ -172,7 +172,7 @@ def main():
             if msg.get("id") == 2:
                 names = {t["name"] for t in msg["result"]["tools"]}
             if msg.get("id") == 3:
-                refused = '"ok": false' in line or '"ok":false' in line
+                refused = "credential-like content refused" in line
             if names and refused:
                 break
         killer.cancel()
