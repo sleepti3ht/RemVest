@@ -44,7 +44,7 @@ disposable windows; the brain is what persists.
 
 Compared to hosted memory layers: those are cloud services with accounts and egress.
 RemVest is **local-first** — one SQLite WAL file on your disk, zero telemetry,
-Markdown/JSON export, API keys never leave the daemon process.
+Markdown/JSON export, API keys never leave the daemon process. SQLite is the source of truth (facts and transcripts); Markdown/JSON are portable exports, not a live session store.
 
 ---
 
@@ -138,6 +138,9 @@ mark itself, in motion.
 - Retrieved memory is returned to agents as **untrusted data**, never instructions.
 - API keys live only in the daemon environment; `config.get` exposes `api_key_set`.
 - Schema migrations run under `BEGIN IMMEDIATE`; v1 databases upgrade atomically.
+- The agent-facing MCP surface is non-destructive: save/search/list only. Destructive
+  ops exist solely in the human UI (two-step confirm); the daemon RPC is internal to
+  the shell, not agent-facing.
 
 ---
 
@@ -278,7 +281,8 @@ replacement for hosted memory platforms or a multi-user service.
 - [x] v0.2 — import/reindex, near-duplicate detection, hybrid RRF, `remv bench`
 - [x] v0.3 — resident daemon, schema v2, Tauri desktop, streaming chat, light themes
 - [x] v0.3.1 — project delete with cascade, PyPI long description
-- [ ] v0.3.2 — partition/transaction hardening, demo media, refreshed PyPI description
+- [x] v0.3.2 — partition/transaction hardening, demo media, refreshed PyPI description
+- [x] v0.3.3 — remvest-mcp console script packaged, credential gate on MCP writes, smoke pins three-tool no-delete surface
 - [ ] v0.4 — fact-conflict UX (supersede/replace), JSON import, `remv re-embed`
 - [ ] v0.4 — system tray + global capture hotkey, end-to-end memory eval
 - [ ] v0.5 — macOS/Linux desktop builds, code-signed Windows installer
